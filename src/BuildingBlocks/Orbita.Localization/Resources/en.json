@@ -97,7 +97,7 @@
   "ErrorUnsupportedPhoto": "One of the photos is in an unsupported format.",
   "ErrorTooManyPhotos": "You can include up to 100 photos in one conversion.",
   "NoConversions": "There are no conversions for this format. Try the tools instead.",
-  "PdfTextNotice": "Word extracts text and recognizes scans in Spanish and English. It uses basic formatting. Visual PPTX saves each page as an image.",
+  "PdfTextNotice": "Word reconstructs the page layout with editable text and recognizes scans in Spanish and English. Visual PPTX saves each page as an image.",
   "JpegNotice": "JPG flattens transparency on white. Compression uses 75% quality and does not guarantee a smaller file.",
   "DimensionsTitle": "Image dimensions",
   "CropTitle": "Crop area",

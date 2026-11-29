@@ -3,6 +3,7 @@ using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 using A = DocumentFormat.OpenXml.Drawing;
@@ -13,14 +14,15 @@ namespace Orbita.Files.Infrastructure;
 
 internal static class PdfWordLayout
 {
-    public static bool WritePage(Page page, MainDocumentPart document, OpenXmlWriter writer,
+    public static bool WritePage(Page page, PdfWordPage geometry, MainDocumentPart document, OpenXmlWriter writer,
         IReadOnlyList<IPdfImage> images, string? ocrText, ref uint imageId, CancellationToken token)
     {
         var words = ocrText is null
             ? page.GetWords(NearestNeighbourWordExtractor.Instance).Where(word => !string.IsNullOrWhiteSpace(word.Text)).ToArray()
             : [];
         var remaining = new HashSet<Word>(words);
-        var blocks = new List<(double Top, OpenXmlElement Content)>();
+        var blocks = new List<PdfWordPage.Block>();
+        var tables = new List<PdfTableGrid>();
         if (ocrText is null)
         {
             foreach (var grid in PdfTableGrid.Find(page, token))
@@ -28,7 +30,8 @@ internal static class PdfWordLayout
                 var inside = words.Where(word => remaining.Contains(word) && grid.Contains(word)).ToArray();
                 if (inside.Length < 2) continue;
                 remaining.ExceptWith(inside);
-                blocks.Add((grid.Y[0], MakeTable(grid, inside)));
+                tables.Add(grid);
+                blocks.Add(new PdfWordPage.Block(grid.Y[0], grid.Y[0] - grid.Y[^1], MakeTable(grid, inside, geometry.Scale)));
             }
         }
         else
@@ -38,7 +41,19 @@ internal static class PdfWordLayout
         }
 
         foreach (var line in Lines(remaining))
-            blocks.Add((line.Max(word => word.BoundingBox.Top), Paragraph(line)));
+        {
+            var size = line.SelectMany(word => word.Letters).Max(letter => StyleOf(letter).HalfPoints) * .5;
+            var left = line.Min(word => word.Letters[0].StartBaseLine.X);
+            var right = line.Max(word => word.BoundingBox.Right);
+            var centered = Math.Abs((left + right) - page.Width) <= 6 && right - left < page.Width * .76;
+            var paragraph = Paragraph(line, geometry.Scale);
+            paragraph.ParagraphProperties!.Indentation = geometry.Indent(centered ? PdfWordPage.Margin : left);
+            if (centered) paragraph.ParagraphProperties.Justification = new W.Justification { Val = W.JustificationValues.Center };
+            var baseline = line.Max(word => word.Letters[0].StartBaseLine.Y);
+            blocks.Add(new PdfWordPage.Block(baseline + .9 * size, 1.16 * size, paragraph, Exact: true));
+        }
+        if (ocrText is null)
+            AddRules(page, geometry, tables, blocks);
 
         foreach (var image in images)
         {
@@ -47,25 +62,52 @@ internal static class PdfWordLayout
                 || (long)image.WidthInSamples * image.HeightInSamples > 50_000_000) continue;
             var part = AddImage(document, image);
             if (part is null) continue;
-            blocks.Add((image.BoundingBox.Top, Image(document.GetIdOfPart(part), image.BoundingBox.Width,
-                image.BoundingBox.Height, ++imageId)));
+            var bounds = image.BoundingBox;
+            var picture = Image(document.GetIdOfPart(part), bounds.Width * geometry.Scale,
+                bounds.Height * geometry.Scale, ++imageId);
+            picture.ParagraphProperties = new W.ParagraphProperties(geometry.Indent(bounds.Left));
+            blocks.Add(new PdfWordPage.Block(bounds.Top, bounds.Height, picture));
         }
 
-        foreach (var block in blocks.OrderByDescending(block => block.Top))
+        if (ocrText is null) geometry.Write(writer, blocks, token);
+        else
         {
-            token.ThrowIfCancellationRequested();
-            writer.WriteElement(block.Content);
+            foreach (var block in blocks.OrderByDescending(block => block.Top))
+            {
+                token.ThrowIfCancellationRequested();
+                writer.WriteElement(block.Element);
+            }
         }
         return blocks.Count > 0 || !string.IsNullOrWhiteSpace(ocrText);
+    }
+
+    private static void AddRules(Page page, PdfWordPage geometry, List<PdfTableGrid> tables, List<PdfWordPage.Block> blocks)
+    {
+        foreach (var path in page.Paths)
+        {
+            if ((!path.IsFilled && !path.IsStroked) || path.GetBoundingRectangle() is not { } bounds
+                || bounds.Width < page.Width * .25 || bounds.Height > 2) continue;
+            var y = (bounds.Top + bounds.Bottom) / 2;
+            if (tables.Any(grid => y >= grid.Y[^1] - 1 && y <= grid.Y[0] + 1
+                && bounds.Left >= grid.X[0] - 1 && bounds.Right <= grid.X[^1] + 1)) continue;
+            var thickness = path.IsStroked ? path.LineWidth : bounds.Height;
+            var rule = new W.Paragraph(new W.ParagraphProperties(
+                new W.ParagraphBorders(new W.BottomBorder
+                {
+                    Val = W.BorderValues.Single, Size = (uint)Math.Clamp(Math.Round(thickness * 8), 2, 16), Space = 0
+                }),
+                geometry.Indent(bounds.Left, bounds.Right)));
+            blocks.Add(new PdfWordPage.Block(y, .35, rule, Exact: true));
+        }
     }
 
     private static IEnumerable<Word[]> Lines(IEnumerable<Word> words)
     {
         var line = new List<Word>();
         var baseline = double.PositiveInfinity;
-        foreach (var word in words.OrderByDescending(word => word.BoundingBox.Bottom))
+        foreach (var word in words.OrderByDescending(word => word.Letters[0].StartBaseLine.Y))
         {
-            var bottom = word.BoundingBox.Bottom;
+            var bottom = word.Letters[0].StartBaseLine.Y;
             if (line.Count != 0 && baseline - bottom > Math.Max(2, word.BoundingBox.Height * .35))
             {
                 yield return line.OrderBy(item => item.BoundingBox.Left).ToArray();
@@ -77,47 +119,59 @@ internal static class PdfWordLayout
         if (line.Count != 0) yield return line.OrderBy(item => item.BoundingBox.Left).ToArray();
     }
 
-    private static W.Paragraph Paragraph(Word[] line)
+    private static W.Paragraph Paragraph(Word[] line, double scale)
     {
         var paragraph = new W.Paragraph(new W.ParagraphProperties(new W.SpacingBetweenLines { After = "65" }));
         if (line.Length == 0) return paragraph;
         var text = new StringBuilder();
-        var style = StyleOf(line[0]);
+        var style = StyleOf(line[0].Letters[0]);
         foreach (var word in line)
         {
-            var next = StyleOf(word);
-            if (text.Length > 0)
+            if (text.Length > 0) text.Append(' ');
+            foreach (var letter in word.Letters)
             {
-                text.Append(' ');
+                var next = StyleOf(letter);
                 if (style != next)
                 {
-                    paragraph.Append(Run(text.ToString(), style));
+                    if (text.Length > 0) paragraph.Append(Run(text.ToString(), style, scale));
                     text.Clear();
                     style = next;
                 }
+                text.Append(letter.Value);
             }
-            text.Append(word.Text);
         }
-        paragraph.Append(Run(text.ToString(), style));
+        paragraph.Append(Run(text.ToString(), style, scale));
         return paragraph;
     }
 
-    private static (int HalfPoints, bool Bold, bool Italic) StyleOf(Word word)
+    private static (int HalfPoints, string Font, bool Bold, bool Italic) StyleOf(Letter letter)
     {
-        var letter = word.Letters[0];
         var size = double.IsFinite(letter.PointSize) && letter.PointSize > 0 ? letter.PointSize : 11;
-        return ((int)Math.Clamp(Math.Round(size * 2), 10, 192),
-            letter.FontName?.Contains("Bold", StringComparison.OrdinalIgnoreCase) == true,
-            letter.FontName?.Contains("Italic", StringComparison.OrdinalIgnoreCase) == true
-                || letter.FontName?.Contains("Oblique", StringComparison.OrdinalIgnoreCase) == true);
+        var name = letter.FontName ?? "";
+        var family = name[(name.IndexOf('+') + 1)..].Split('-', ',')[0];
+        family = family switch
+        {
+            "Calibri" when name.Contains("Light", StringComparison.OrdinalIgnoreCase) => "Calibri Light",
+            "ArialMT" or "Helvetica" => "Arial",
+            "Times" or "TimesNewRomanPSMT" or "TimesNewRomanPS" => "Times New Roman",
+            "Courier" or "CourierNewPSMT" => "Courier New",
+            "CambriaMath" => "Cambria Math",
+            "" => "Calibri",
+            _ => family
+        };
+        return ((int)Math.Clamp(Math.Round(size * 2), 10, 192), family,
+            letter.FontDetails.IsBold || name.Contains("Bold", StringComparison.OrdinalIgnoreCase)
+                || letter.RenderingMode == TextRenderingMode.FillThenStroke,
+            letter.FontDetails.IsItalic || name.Contains("Italic", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Oblique", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static W.Run Run(string text, (int HalfPoints, bool Bold, bool Italic) style)
+    private static W.Run Run(string text, (int HalfPoints, string Font, bool Bold, bool Italic) style, double scale)
     {
-        var properties = new W.RunProperties();
+        var properties = new W.RunProperties(new W.RunFonts { Ascii = style.Font, HighAnsi = style.Font });
         if (style.Bold) properties.Append(new W.Bold());
         if (style.Italic) properties.Append(new W.Italic());
-        properties.Append(new W.FontSize { Val = style.HalfPoints.ToString(CultureInfo.InvariantCulture) });
+        properties.Append(new W.FontSize { Val = ((int)Math.Max(2, Math.Round(style.HalfPoints * scale))).ToString(CultureInfo.InvariantCulture) });
         return new W.Run(properties, Text(text));
     }
 
@@ -130,27 +184,32 @@ internal static class PdfWordLayout
         return new W.Text(text.ToString()) { Space = SpaceProcessingModeValues.Preserve };
     }
 
-    private static W.Table MakeTable(PdfTableGrid grid, Word[] words)
+    private static W.Table MakeTable(PdfTableGrid grid, Word[] words, double scale)
     {
-        var table = new W.Table(new W.TableProperties(new W.TableBorders(
+        var table = new W.Table(new W.TableProperties(
+            new W.TableIndentation { Width = (int)Math.Max(0, (grid.X[0] * scale - PdfWordPage.Margin) * 20), Type = W.TableWidthUnitValues.Dxa },
+            new W.TableBorders(
             new W.TopBorder { Val = W.BorderValues.Single }, new W.LeftBorder { Val = W.BorderValues.Single },
             new W.BottomBorder { Val = W.BorderValues.Single }, new W.RightBorder { Val = W.BorderValues.Single },
             new W.InsideHorizontalBorder { Val = W.BorderValues.Single }, new W.InsideVerticalBorder { Val = W.BorderValues.Single })));
         var columns = new W.TableGrid();
-        var scale = Math.Min(20, 10_800 / (grid.X[^1] - grid.X[0]));
         for (var col = 0; col < grid.X.Length - 1; col++)
-            columns.Append(new W.GridColumn { Width = ((int)((grid.X[col + 1] - grid.X[col]) * scale)).ToString(CultureInfo.InvariantCulture) });
+            columns.Append(new W.GridColumn { Width = PdfWordPage.Dxa((grid.X[col + 1] - grid.X[col]) * scale) });
         table.Append(columns);
 
         var cells = words.ToLookup(grid.Cell);
         for (var row = 0; row < grid.Y.Length - 1; row++)
         {
-            var result = new W.TableRow();
+            var result = new W.TableRow(new W.TableRowProperties(new W.TableRowHeight
+            {
+                Val = (uint)Math.Max(1, (grid.Y[row] - grid.Y[row + 1]) * scale * 20),
+                HeightType = W.HeightRuleValues.AtLeast
+            }));
             for (var col = 0; col < grid.X.Length - 1; col++)
             {
                 var cell = new W.TableCell();
                 foreach (var line in Lines(cells[(row, col)]))
-                    cell.Append(Paragraph(line));
+                    cell.Append(Paragraph(line, scale));
                 if (!cell.HasChildren) cell.Append(new W.Paragraph());
                 result.Append(cell);
             }

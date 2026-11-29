@@ -41,7 +41,7 @@ public sealed class OcrAndImageConversionTests
         Assert.Contains("Factura", body.InnerText);
         Assert.Contains("9742", body.InnerText);
         Assert.Contains("España", body.InnerText);
-        Assert.Single(body.Descendants<W.Break>());
+        Assert.Equal(2, body.Descendants<W.SectionProperties>().Count());
         Assert.Single(body.Descendants<W.Drawing>());
     }
 

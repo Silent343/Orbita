@@ -97,7 +97,7 @@
   "ErrorUnsupportedPhoto": "Una de las fotos tiene un formato incompatible.",
   "ErrorTooManyPhotos": "Puedes incluir hasta 100 fotos en una conversión.",
   "NoConversions": "Este formato no tiene conversiones disponibles. Prueba las herramientas.",
-  "PdfTextNotice": "Word extrae texto y reconoce páginas escaneadas en español e inglés. El formato es básico. PPTX visual guarda cada página como imagen.",
+  "PdfTextNotice": "Word reconstruye la distribución de la página con texto editable y reconoce escaneos en español e inglés. PPTX visual guarda cada página como imagen.",
   "JpegNotice": "JPG elimina la transparencia sobre fondo blanco. Comprimir usa calidad 75 % y no garantiza un archivo más pequeño.",
   "DimensionsTitle": "Dimensiones de la imagen",
   "CropTitle": "Área de recorte",

@@ -39,7 +39,7 @@ Las pruebas automatizadas cubren archivos Office editables, OCR de un PDF mixto,
 
 | Entrada | Acciones |
 | --- | --- |
-| PDF | Crear Word (DOCX) con texto editable, tamaños, negritas, cursivas, imágenes incrustadas y tablas con cuadrícula detectable. Aplicar OCR en español e inglés a escaneos. Crear PowerPoint (PPTX), extraer texto a TXT o Markdown, o renderizar páginas a PNG o JPG |
+| PDF | Crear Word (DOCX) con texto editable, tamaño de página, alineación, márgenes y espaciado reconstruidos, imágenes incrustadas y tablas con cuadrícula detectable. Aplicar OCR en español e inglés a escaneos. Crear PowerPoint (PPTX), extraer texto a TXT o Markdown, o renderizar páginas a PNG o JPG |
 | DOCX | Exportar a PDF con LibreOffice usando una copia temporal sin referencias externas activas, o a Markdown, HTML, EPUB o texto con Pandoc |
 | PNG, JPG, BMP, TIFF | Convertir entre estos formatos y a WebP. Reunir fotos en un PDF, recortar, redimensionar, girar y comprimir |
 | HEIC, HEIF, AVIF, RAW compatible | Convertir a JPG, PNG, WebP o TIFF, o añadir al PDF de fotos |

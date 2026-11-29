@@ -95,6 +95,43 @@ public sealed class ExpandedConversionTests
     }
 
     [Fact]
+    public async Task Pdf_to_word_keeps_centered_titles_margins_section_rules_and_original_page_sizes()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var source = workspace.FilePath("positioned.pdf");
+        using var pdf = new PdfDocumentBuilder();
+        var regular = pdf.AddStandard14Font(Standard14Font.Helvetica);
+        var page = pdf.AddPage(600, 780);
+        const string title = "Title in the center";
+        var titleLetters = page.MeasureText(title, 24, new PdfPoint(0, 0), regular);
+        var titleWidth = titleLetters.Last().BoundingBox.Right;
+        page.AddText(title, 24, new PdfPoint((600 - titleWidth) / 2, 690), regular);
+        page.AddText("Section heading", 16, new PdfPoint(72, 620), regular);
+        page.DrawLine(new PdfPoint(72, 613), new PdfPoint(528, 613), .5);
+        page.AddText("First line of the paragraph.", 11, new PdfPoint(72, 590), regular);
+        page.AddText("Last line of the paragraph.", 11, new PdfPoint(72, 576), regular);
+        var landscape = pdf.AddPage(760, 540);
+        landscape.AddText("Landscape page", 12, new PdfPoint(45, 470), regular);
+        await File.WriteAllBytesAsync(source, pdf.Build());
+
+        var asset = await new LocalFileInspector().InspectAsync(source);
+        var result = await new FileActions(new ActionCatalog(), [new PdfActionHandler()])
+            .ExecuteAsync(new ActionRequest(asset, "pdf.word", workspace.Root));
+        using var document = WordprocessingDocument.Open(result.OutputPaths.Single(), false);
+        Assert.Empty(new OpenXmlValidator().Validate(document));
+        var body = document.MainDocumentPart!.Document!.Body!;
+        var sections = body.Descendants<W.SectionProperties>().ToArray();
+        Assert.Equal(2, sections.Length);
+        Assert.Equal(12_000U, sections[0].GetFirstChild<W.PageSize>()!.Width!.Value);
+        Assert.Equal(15_200U, sections[1].GetFirstChild<W.PageSize>()!.Width!.Value);
+        var heading = body.Elements<W.Paragraph>().Last(item => item.InnerText == title);
+        Assert.Equal(W.JustificationValues.Center, heading.ParagraphProperties!.Justification!.Val!.Value);
+        var firstLine = body.Elements<W.Paragraph>().Single(item => item.InnerText.StartsWith("First line"));
+        Assert.Equal("1200", firstLine.ParagraphProperties!.Indentation!.Left!.Value);
+        Assert.Contains(body.Descendants<W.ParagraphBorders>(), border => border.BottomBorder is not null);
+    }
+
+    [Fact]
     public async Task Heic_and_png_convert_to_real_jpeg_and_a_pdf_with_two_pages()
     {
         using var workspace = new TemporaryWorkspace();

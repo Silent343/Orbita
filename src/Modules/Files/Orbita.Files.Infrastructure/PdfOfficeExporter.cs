@@ -23,11 +23,13 @@ internal static class PdfOfficeExporter
         writer.WriteStartElement(new W.Body());
         var hasContent = false;
         uint imageId = 0;
+        W.SectionProperties? lastSection = null;
         foreach (var page in pdf.GetPages())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (page.Number > 1)
-                writer.WriteElement(new W.Paragraph(new W.Run(new W.Break { Type = W.BreakValues.Page })));
+            if (lastSection is not null) writer.WriteElement(PdfWordPage.SectionBoundary(lastSection));
+            var geometry = new PdfWordPage(page);
+            lastSection = geometry.Section();
             var images = page.GetImages().ToArray();
             var extracted = ContentOrderTextExtractor.GetText(page);
             var extractedCount = extracted.Count(char.IsLetterOrDigit);
@@ -37,11 +39,9 @@ internal static class PdfOfficeExporter
                 var candidate = await ocr.RecognizeAsync(page.Number, cancellationToken);
                 if (candidate.Count(char.IsLetterOrDigit) > extractedCount) recognized = candidate;
             }
-            hasContent |= PdfWordLayout.WritePage(page, main, writer, images, recognized, ref imageId, cancellationToken);
+            hasContent |= PdfWordLayout.WritePage(page, geometry, main, writer, images, recognized, ref imageId, cancellationToken);
         }
-        writer.WriteElement(new W.SectionProperties(
-            new W.PageSize { Width = 12_240U, Height = 15_840U },
-            new W.PageMargin { Left = 720U, Right = 720U, Top = 720, Bottom = 720, Header = 360U, Footer = 360U, Gutter = 0U }));
+        if (lastSection is not null) writer.WriteElement(lastSection);
         writer.WriteEndElement();
         writer.WriteEndElement();
         if (!hasContent) throw new DomainException("ErrorPdfNoEditableText");
