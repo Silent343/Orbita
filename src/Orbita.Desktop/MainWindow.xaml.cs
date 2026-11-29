@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
     private readonly ExplorerShortcutService _shortcut;
     private readonly OverlayWindow _overlay;
     private readonly Forms.NotifyIcon _tray;
+    private readonly System.Drawing.Icon _trayIcon;
     private readonly Forms.ContextMenuStrip _trayMenu;
     private readonly Forms.ToolStripMenuItem _traySettings;
     private readonly Forms.ToolStripMenuItem _trayExit;
@@ -47,6 +48,9 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Root.DataContext = this;
         Title = L["AppName"];
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Orbita.ico");
+        AppWindow.SetIcon(iconPath);
+        AppWindow.SetTaskbarIcon(iconPath);
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
@@ -58,7 +62,8 @@ public sealed partial class MainWindow : Window
         _trayExit.Click += (_, _) => RequestExit();
         _trayMenu = new Forms.ContextMenuStrip();
         _trayMenu.Items.AddRange([_traySettings, _trayExit]);
-        _tray = new Forms.NotifyIcon { Icon = System.Drawing.SystemIcons.Application, ContextMenuStrip = _trayMenu };
+        _trayIcon = new System.Drawing.Icon(iconPath, Forms.SystemInformation.SmallIconSize);
+        _tray = new Forms.NotifyIcon { Icon = _trayIcon, ContextMenuStrip = _trayMenu };
         _tray.DoubleClick += (_, _) => { Activate(); ShowPage("settings"); };
         UpdateTrayLanguage();
         _tray.Visible = enableTray;
@@ -263,6 +268,7 @@ public sealed partial class MainWindow : Window
         _shortcut.Dispose();
         _overlay.Dispose();
         _tray.Dispose();
+        _trayIcon.Dispose();
         _trayMenu.Dispose();
         _preferences.Changed -= PreferencesChanged;
         L.LanguageChanged -= LanguageChanged;
