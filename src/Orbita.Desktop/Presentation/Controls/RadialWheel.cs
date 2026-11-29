@@ -40,9 +40,7 @@ public sealed class RadialWheel : UserControl
 
         var centerContent = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, Width = 164 };
-        var glyph = new FontIcon { Glyph = _viewModel.File?.Category == FileCategory.Image ? "\uEB9F" : "\uE8A5",
-            FontSize = 32, Foreground = accent, HorizontalAlignment = HorizontalAlignment.Center };
-        centerContent.Children.Add(glyph);
+        centerContent.Children.Add(WheelIcons.Create(32, accent, image: _viewModel.File?.Category == FileCategory.Image));
         centerContent.Children.Add(new TextBlock { Text = _viewModel.FileName, FontSize = 12,
             TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, Opacity = .65 });
         centerContent.Children.Add(new TextBlock { Text = _viewModel.FileSize, FontSize = 29,
@@ -64,7 +62,7 @@ public sealed class RadialWheel : UserControl
             var label = Ui.Text(_viewModel.L, action.LabelKey, 12);
             label.TextAlignment = TextAlignment.Center;
             var stack = new StackPanel { Spacing = 9, HorizontalAlignment = HorizontalAlignment.Center };
-            stack.Children.Add(new FontIcon { Glyph = action.Glyph, FontSize = 23 });
+            stack.Children.Add(WheelIcons.Create(23, accent, action));
             stack.Children.Add(label);
             var button = new Button { Width = 112, Height = 80, Content = stack,
                 Padding = new Thickness(7), CornerRadius = new CornerRadius(20),

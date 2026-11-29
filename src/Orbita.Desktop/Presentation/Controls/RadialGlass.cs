@@ -77,8 +77,7 @@ internal static class RadialGlass
                 PaintGlass(graphics, shape, frost, light, active);
                 var middle = Polar(143, angle);
                 var action = actions[index];
-                Label(graphics, action.Glyph, middle.X, middle.Y - 13, 22, 44,
-                    active ? Color.FromArgb(34, 72, 133) : accent, "Segoe MDL2 Assets");
+                DrawActionIcon(graphics, action, middle.X, middle.Y - 13, active ? Color.FromArgb(34, 72, 133) : accent);
                 Label(graphics, text[action.LabelKey], middle.X, middle.Y + 14, 13, 114, ink, style: FontStyle.Bold);
             }
 
@@ -179,6 +178,18 @@ internal static class RadialGlass
         graphics.DrawPath(edge, shape);
     }
 
+    private static void DrawActionIcon(Graphics graphics, FileAction action, float x, float y, Color color)
+    {
+        using var pen = new Pen(color, 1.55f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        foreach (var line in WheelIcons.For(action))
+        {
+            var points = new PointF[line.Length / 2];
+            for (var index = 0; index < points.Length; index++)
+                points[index] = new PointF(x - 12 + (float)line[2 * index], y - 12 + (float)line[2 * index + 1]);
+            graphics.DrawLines(pen, points);
+        }
+    }
+
     private static void DrawFileIcon(Graphics graphics, Color ink, Color accent, string extension)
     {
         using var pen = new Pen(accent, 1.35f) { LineJoin = LineJoin.Round };
@@ -192,9 +203,9 @@ internal static class RadialGlass
     }
 
     private static void Label(Graphics graphics, string value, float x, float y, float size, float width,
-        Color color, string family = "Segoe UI", FontStyle style = FontStyle.Regular)
+        Color color, FontStyle style = FontStyle.Regular)
     {
-        using var font = new Font(family, size, style, GraphicsUnit.Pixel);
+        using var font = new Font("Segoe UI", size, style, GraphicsUnit.Pixel);
         using var brush = new SolidBrush(color);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
             Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };

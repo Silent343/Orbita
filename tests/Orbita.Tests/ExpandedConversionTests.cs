@@ -8,6 +8,9 @@ using Orbita.Files.Application;
 using Orbita.Files.Domain;
 using Orbita.Files.Infrastructure;
 using Xunit;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 
 namespace Orbita.Tests;
@@ -54,6 +57,44 @@ public sealed class ExpandedConversionTests
     }
 
     [Fact]
+    public async Task Pdf_to_word_preserves_a_styled_heading_an_image_and_editable_table_cells()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var source = workspace.FilePath("layout.pdf");
+        using var pdf = new PdfDocumentBuilder();
+        var regular = pdf.AddStandard14Font(Standard14Font.Helvetica);
+        var bold = pdf.AddStandard14Font(Standard14Font.HelveticaBold);
+        var page = pdf.AddPage(600, 780);
+        page.AddText("Resumen visual", 20, new PdfPoint(55, 720), bold);
+        var image = Path.Combine(AppContext.BaseDirectory, "Fixtures", "ocr-page.png");
+        page.AddPng(await File.ReadAllBytesAsync(image), new PdfRectangle(55, 565, 275, 680));
+        foreach (var x in new[] { 55, 170, 285 })
+            page.DrawLine(new PdfPoint(x, 450), new PdfPoint(x, 525), 1);
+        foreach (var y in new[] { 450, 487, 525 })
+            page.DrawLine(new PdfPoint(55, y), new PdfPoint(285, y), 1);
+        page.AddText("Concepto", 11, new PdfPoint(65, 505), regular);
+        page.AddText("Importe", 11, new PdfPoint(180, 505), regular);
+        page.AddText("Impresion", 11, new PdfPoint(65, 465), regular);
+        page.AddText("42.00", 11, new PdfPoint(180, 465), regular);
+        await File.WriteAllBytesAsync(source, pdf.Build());
+
+        var asset = await new LocalFileInspector().InspectAsync(source);
+        var actions = new FileActions(new ActionCatalog(), [new PdfActionHandler()]);
+        var result = await actions.ExecuteAsync(new ActionRequest(asset, "pdf.word", workspace.Root));
+        using var document = WordprocessingDocument.Open(result.OutputPaths.Single(), false);
+        Assert.Empty(new OpenXmlValidator().Validate(document));
+        var main = document.MainDocumentPart!;
+        Assert.Single(main.ImageParts);
+        Assert.Single(main.Document!.Descendants<W.Drawing>());
+        var heading = main.Document!.Descendants<W.Run>().First(run => run.InnerText.Contains("Resumen"));
+        Assert.NotNull(heading.RunProperties?.Bold);
+        Assert.Equal("40", heading.RunProperties?.FontSize?.Val?.Value);
+        var table = Assert.Single(main.Document!.Descendants<W.Table>());
+        Assert.Equal(new[] { "Concepto", "Importe", "Impresion", "42.00" },
+            table.Descendants<W.TableCell>().Select(cell => cell.InnerText));
+    }
+
+    [Fact]
     public async Task Heic_and_png_convert_to_real_jpeg_and_a_pdf_with_two_pages()
     {
         using var workspace = new TemporaryWorkspace();
@@ -83,13 +124,23 @@ public sealed class ExpandedConversionTests
         using var workspace = new TemporaryWorkspace();
         var path = workspace.FilePath("Documento con espacios.docx");
         using (var doc = WordprocessingDocument.Create(path, WordprocessingDocumentType.Document))
-            doc.AddMainDocumentPart().Document = new W.Document(
+        {
+            var main = doc.AddMainDocumentPart();
+            main.Document = new W.Document(
                 new W.Body(new W.Paragraph(new W.Run(new W.Text("Prueba de Orbita")))));
+            var settings = main.AddNewPart<DocumentSettingsPart>();
+            var relation = settings.AddExternalRelationship(
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate",
+                new Uri("https://example.invalid/template.dotx"));
+            settings.Settings = new W.Settings(new W.AttachedTemplate { Id = relation.Id });
+        }
         var asset = await new LocalFileInspector().InspectAsync(path);
         var actions = new FileActions(new ActionCatalog(), [new ExternalConversionHandler()]);
         var result = await actions.ExecuteAsync(new ActionRequest(asset, "word.pdf", workspace.Root));
         using var pdf = UglyToad.PdfPig.PdfDocument.Open(result.OutputPaths.Single());
         Assert.Contains("Prueba de Orbita", pdf.GetPage(1).Text);
+        using var original = WordprocessingDocument.Open(path, false);
+        Assert.Single(original.MainDocumentPart!.DocumentSettingsPart!.ExternalRelationships);
     }
 
     [ConversionEngineFact("ORBITA_FFMPEG")]

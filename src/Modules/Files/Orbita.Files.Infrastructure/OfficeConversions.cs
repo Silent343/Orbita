@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Xml;
+using System.Xml.Linq;
 using Orbita.Files.Domain;
 using Orbita.SharedKernel;
 
@@ -25,8 +26,8 @@ internal static class OfficeConversions
             ".csv" => $"Text - txt - csv (StarCalc):{CsvSeparator(source)},34,76,1,,0,true,false,true,false,false,0,false,false,false",
             _ => throw new DomainException(error)
         };
-        if (request.File.Extension is ".docx" or ".xlsx")
-            CheckOpenXml(source, word ? "word/document.xml" : "xl/workbook.xml", error, token);
+        if (word) CheckOpenXml(source, "word/document.xml", error, token, prepareForPdf: true);
+        else if (request.File.Extension == ".xlsx") CheckOpenXml(source, "xl/workbook.xml", error, token);
         var (extension, filter) = request.ActionId switch
         {
             "word.pdf" => (".pdf", "pdf:writer_pdf_Export"),
@@ -60,36 +61,58 @@ internal static class OfficeConversions
         return new[] { 44, 59, 9 }[Array.IndexOf(counts, counts.Max())];
     }
 
-    internal static void CheckOpenXml(string path, string documentEntry, string error, CancellationToken token)
+    internal static void CheckOpenXml(string path, string documentEntry, string error, CancellationToken token,
+        bool prepareForPdf = false)
     {
         try
         {
-            using var package = ZipFile.OpenRead(path);
+            using var package = ZipFile.Open(path, prepareForPdf ? ZipArchiveMode.Update : ZipArchiveMode.Read);
             if (package.GetEntry(documentEntry) is null) throw new DomainException(error);
-            foreach (var entry in package.Entries)
+            foreach (var entry in package.Entries.Where(entry => entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase)))
             {
                 token.ThrowIfCancellationRequested();
-                if (!entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase)) continue;
-                using var stream = entry.Open();
-                using var reader = XmlReader.Create(stream, new XmlReaderSettings
+                if (entry.Length > 1_000_000) throw new DomainException(error);
+                var relationships = ReadRelationships(entry);
+                var changed = false;
+                foreach (var relation in relationships.Root!.Elements().Where(node => node.Name.LocalName == "Relationship").ToArray())
                 {
-                    DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 1_000_000
-                });
-                while (reader.Read())
+                    var type = (string?)relation.Attribute("Type") ?? "";
+                    var active = type.EndsWith("/vbaProject", StringComparison.OrdinalIgnoreCase)
+                        || type.EndsWith("/oleObject", StringComparison.OrdinalIgnoreCase);
+                    var external = string.Equals((string?)relation.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase);
+                    var hyperlink = type.EndsWith("/hyperlink", StringComparison.OrdinalIgnoreCase);
+                    var safeLink = hyperlink && (!prepareForPdf || IsWebHyperlink((string?)relation.Attribute("Target")));
+                    if (!active && (!external || safeLink)) continue;
+                    if (!prepareForPdf) throw new DomainException("ErrorWordExternalContent");
+
+                    // Remove the reference from the temporary copy. Embedded fallbacks stay in place.
+                    relation.Remove();
+                    changed = true;
+                }
+                if (changed)
                 {
-                    if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "Relationship") continue;
-                    var type = reader.GetAttribute("Type") ?? "";
-                    if (type.EndsWith("/vbaProject", StringComparison.OrdinalIgnoreCase)
-                        || type.EndsWith("/oleObject", StringComparison.OrdinalIgnoreCase)
-                        || (string.Equals(reader.GetAttribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase)
-                            && !type.EndsWith("/hyperlink", StringComparison.Ordinal)))
-                        throw new DomainException("ErrorWordExternalContent");
+                    using var stream = entry.Open();
+                    stream.SetLength(0);
+                    relationships.Save(stream);
                 }
             }
         }
         catch (InvalidDataException) { throw new DomainException(error); }
         catch (XmlException) { throw new DomainException(error); }
     }
+
+    private static XDocument ReadRelationships(ZipArchiveEntry entry)
+    {
+        using var stream = entry.Open();
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 1_000_000
+        });
+        return XDocument.Load(reader);
+    }
+
+    private static bool IsWebHyperlink(string? target) =>
+        Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" or "mailto";
 
     private static string PrepareProfile(ConversionWork work)
     {
@@ -103,6 +126,11 @@ internal static class OfficeConversions
               </item>
               <item oor:path="/org.openoffice.Office.Calc/Content/Update">
                 <prop oor:name="Link" oor:op="fuse"><value>1</value></prop>
+              </item>
+              <item oor:path="/org.openoffice.Office.Writer/Update">
+                <prop oor:name="Link" oor:op="fuse"><value>0</value></prop>
+                <prop oor:name="Field" oor:op="fuse"><value>false</value></prop>
+                <prop oor:name="Chart" oor:op="fuse"><value>false</value></prop>
               </item>
             </oor:items>
             """);

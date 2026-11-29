@@ -1,0 +1,202 @@
+using System.Globalization;
+using System.Text;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
+using W = DocumentFormat.OpenXml.Wordprocessing;
+using A = DocumentFormat.OpenXml.Drawing;
+using WP = DocumentFormat.OpenXml.Drawing.Wordprocessing;
+using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
+
+namespace Orbita.Files.Infrastructure;
+
+internal static class PdfWordLayout
+{
+    public static bool WritePage(Page page, MainDocumentPart document, OpenXmlWriter writer,
+        IReadOnlyList<IPdfImage> images, string? ocrText, ref uint imageId, CancellationToken token)
+    {
+        var words = ocrText is null
+            ? page.GetWords(NearestNeighbourWordExtractor.Instance).Where(word => !string.IsNullOrWhiteSpace(word.Text)).ToArray()
+            : [];
+        var remaining = new HashSet<Word>(words);
+        var blocks = new List<(double Top, OpenXmlElement Content)>();
+        if (ocrText is null)
+        {
+            foreach (var grid in PdfTableGrid.Find(page, token))
+            {
+                var inside = words.Where(word => remaining.Contains(word) && grid.Contains(word)).ToArray();
+                if (inside.Length < 2) continue;
+                remaining.ExceptWith(inside);
+                blocks.Add((grid.Y[0], MakeTable(grid, inside)));
+            }
+        }
+        else
+        {
+            foreach (var line in ocrText.ReplaceLineEndings("\n").Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)))
+                writer.WriteElement(new W.Paragraph(new W.Run(Text(line))));
+        }
+
+        foreach (var line in Lines(remaining))
+            blocks.Add((line.Max(word => word.BoundingBox.Top), Paragraph(line)));
+
+        foreach (var image in images)
+        {
+            token.ThrowIfCancellationRequested();
+            if (image.BoundingBox.Width <= 1 || image.BoundingBox.Height <= 1
+                || (long)image.WidthInSamples * image.HeightInSamples > 50_000_000) continue;
+            var part = AddImage(document, image);
+            if (part is null) continue;
+            blocks.Add((image.BoundingBox.Top, Image(document.GetIdOfPart(part), image.BoundingBox.Width,
+                image.BoundingBox.Height, ++imageId)));
+        }
+
+        foreach (var block in blocks.OrderByDescending(block => block.Top))
+        {
+            token.ThrowIfCancellationRequested();
+            writer.WriteElement(block.Content);
+        }
+        return blocks.Count > 0 || !string.IsNullOrWhiteSpace(ocrText);
+    }
+
+    private static IEnumerable<Word[]> Lines(IEnumerable<Word> words)
+    {
+        var line = new List<Word>();
+        var baseline = double.PositiveInfinity;
+        foreach (var word in words.OrderByDescending(word => word.BoundingBox.Bottom))
+        {
+            var bottom = word.BoundingBox.Bottom;
+            if (line.Count != 0 && baseline - bottom > Math.Max(2, word.BoundingBox.Height * .35))
+            {
+                yield return line.OrderBy(item => item.BoundingBox.Left).ToArray();
+                line.Clear();
+            }
+            if (line.Count == 0) baseline = bottom;
+            line.Add(word);
+        }
+        if (line.Count != 0) yield return line.OrderBy(item => item.BoundingBox.Left).ToArray();
+    }
+
+    private static W.Paragraph Paragraph(Word[] line)
+    {
+        var paragraph = new W.Paragraph(new W.ParagraphProperties(new W.SpacingBetweenLines { After = "65" }));
+        if (line.Length == 0) return paragraph;
+        var text = new StringBuilder();
+        var style = StyleOf(line[0]);
+        foreach (var word in line)
+        {
+            var next = StyleOf(word);
+            if (text.Length > 0)
+            {
+                text.Append(' ');
+                if (style != next)
+                {
+                    paragraph.Append(Run(text.ToString(), style));
+                    text.Clear();
+                    style = next;
+                }
+            }
+            text.Append(word.Text);
+        }
+        paragraph.Append(Run(text.ToString(), style));
+        return paragraph;
+    }
+
+    private static (int HalfPoints, bool Bold, bool Italic) StyleOf(Word word)
+    {
+        var letter = word.Letters[0];
+        var size = double.IsFinite(letter.PointSize) && letter.PointSize > 0 ? letter.PointSize : 11;
+        return ((int)Math.Clamp(Math.Round(size * 2), 10, 192),
+            letter.FontName?.Contains("Bold", StringComparison.OrdinalIgnoreCase) == true,
+            letter.FontName?.Contains("Italic", StringComparison.OrdinalIgnoreCase) == true
+                || letter.FontName?.Contains("Oblique", StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    private static W.Run Run(string text, (int HalfPoints, bool Bold, bool Italic) style)
+    {
+        var properties = new W.RunProperties();
+        if (style.Bold) properties.Append(new W.Bold());
+        if (style.Italic) properties.Append(new W.Italic());
+        properties.Append(new W.FontSize { Val = style.HalfPoints.ToString(CultureInfo.InvariantCulture) });
+        return new W.Run(properties, Text(text));
+    }
+
+    private static W.Text Text(string value)
+    {
+        var text = new StringBuilder(value.Length);
+        foreach (var rune in value.EnumerateRunes())
+            if (rune.Value is 9 or >= 32 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000)
+                text.Append(rune.ToString());
+        return new W.Text(text.ToString()) { Space = SpaceProcessingModeValues.Preserve };
+    }
+
+    private static W.Table MakeTable(PdfTableGrid grid, Word[] words)
+    {
+        var table = new W.Table(new W.TableProperties(new W.TableBorders(
+            new W.TopBorder { Val = W.BorderValues.Single }, new W.LeftBorder { Val = W.BorderValues.Single },
+            new W.BottomBorder { Val = W.BorderValues.Single }, new W.RightBorder { Val = W.BorderValues.Single },
+            new W.InsideHorizontalBorder { Val = W.BorderValues.Single }, new W.InsideVerticalBorder { Val = W.BorderValues.Single })));
+        var columns = new W.TableGrid();
+        var scale = Math.Min(20, 10_800 / (grid.X[^1] - grid.X[0]));
+        for (var col = 0; col < grid.X.Length - 1; col++)
+            columns.Append(new W.GridColumn { Width = ((int)((grid.X[col + 1] - grid.X[col]) * scale)).ToString(CultureInfo.InvariantCulture) });
+        table.Append(columns);
+
+        var cells = words.ToLookup(grid.Cell);
+        for (var row = 0; row < grid.Y.Length - 1; row++)
+        {
+            var result = new W.TableRow();
+            for (var col = 0; col < grid.X.Length - 1; col++)
+            {
+                var cell = new W.TableCell();
+                foreach (var line in Lines(cells[(row, col)]))
+                    cell.Append(Paragraph(line));
+                if (!cell.HasChildren) cell.Append(new W.Paragraph());
+                result.Append(cell);
+            }
+            table.Append(result);
+        }
+        return table;
+    }
+
+    private static ImagePart? AddImage(MainDocumentPart document, IPdfImage image)
+    {
+        byte[] bytes;
+        ImagePart part;
+        if (image.TryGetPng(out var png) && png is { Length: > 0 })
+        {
+            bytes = png;
+            part = document.AddImagePart(ImagePartType.Png);
+        }
+        else if (image.RawBytes.StartsWith(new byte[] { 0xff, 0xd8, 0xff }))
+        {
+            bytes = image.RawBytes.ToArray();
+            part = document.AddImagePart(ImagePartType.Jpeg);
+        }
+        else return null;
+        using var stream = new MemoryStream(bytes, writable: false);
+        part.FeedData(stream);
+        return part;
+    }
+
+    private static W.Paragraph Image(string relation, double width, double height, uint id)
+    {
+        const long maxWidth = 6_858_000;
+        const long maxHeight = 8_890_000;
+        var scale = Math.Min(12_700, Math.Min(maxWidth / width, maxHeight / height));
+        var cx = Math.Max(1L, (long)(width * scale));
+        var cy = Math.Max(1L, (long)(height * scale));
+        var name = $"Imagen {id}";
+        return new W.Paragraph(new W.Run(new W.Drawing(new WP.Inline(
+            new WP.Extent { Cx = cx, Cy = cy },
+            new WP.DocProperties { Id = id, Name = name },
+            new WP.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
+            new A.Graphic(new A.GraphicData(new PIC.Picture(
+                new PIC.NonVisualPictureProperties(new PIC.NonVisualDrawingProperties { Id = id, Name = name },
+                    new PIC.NonVisualPictureDrawingProperties()),
+                new PIC.BlipFill(new A.Blip { Embed = relation }, new A.Stretch(new A.FillRectangle())),
+                new PIC.ShapeProperties(new A.Transform2D(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = cx, Cy = cy }),
+                    new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))
+            { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" })))));
+    }
+}

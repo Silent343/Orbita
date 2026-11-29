@@ -42,7 +42,7 @@ public sealed class OcrAndImageConversionTests
         Assert.Contains("9742", body.InnerText);
         Assert.Contains("España", body.InnerText);
         Assert.Single(body.Descendants<W.Break>());
-        Assert.Empty(body.Descendants<W.Drawing>());
+        Assert.Single(body.Descendants<W.Drawing>());
     }
 
     [Theory]

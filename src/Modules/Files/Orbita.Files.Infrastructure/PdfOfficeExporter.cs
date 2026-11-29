@@ -1,4 +1,3 @@
-using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using Orbita.SharedKernel;
@@ -18,41 +17,34 @@ internal static class PdfOfficeExporter
         using var pdf = UglyToad.PdfPig.PdfDocument.Open(source);
         using var ocr = new PdfPageOcr(source);
         using var document = WordprocessingDocument.Create(output, WordprocessingDocumentType.Document);
-        using var writer = OpenXmlWriter.Create(document.AddMainDocumentPart());
+        var main = document.AddMainDocumentPart();
+        using var writer = OpenXmlWriter.Create(main);
         writer.WriteStartElement(new W.Document());
         writer.WriteStartElement(new W.Body());
-        var foundText = false;
+        var hasContent = false;
+        uint imageId = 0;
         foreach (var page in pdf.GetPages())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (page.Number > 1)
                 writer.WriteElement(new W.Paragraph(new W.Run(new W.Break { Type = W.BreakValues.Page })));
+            var images = page.GetImages().ToArray();
             var extracted = ContentOrderTextExtractor.GetText(page);
             var extractedCount = extracted.Count(char.IsLetterOrDigit);
-            if (string.IsNullOrWhiteSpace(extracted) || (extractedCount < 24 && page.GetImages().Any()))
+            string? recognized = null;
+            if (images.Length > 0 && (string.IsNullOrWhiteSpace(extracted) || extractedCount < 24))
             {
-                var recognized = await ocr.RecognizeAsync(page.Number, cancellationToken);
-                if (recognized.Count(char.IsLetterOrDigit) > extractedCount) extracted = recognized;
+                var candidate = await ocr.RecognizeAsync(page.Number, cancellationToken);
+                if (candidate.Count(char.IsLetterOrDigit) > extractedCount) recognized = candidate;
             }
-            foreach (var line in extracted.ReplaceLineEndings("\n").Split('\n'))
-            {
-                var text = ValidXmlText(line);
-                foundText |= !string.IsNullOrWhiteSpace(text);
-                writer.WriteElement(new W.Paragraph(new W.Run(new W.Text(text) { Space = SpaceProcessingModeValues.Preserve })));
-            }
+            hasContent |= PdfWordLayout.WritePage(page, main, writer, images, recognized, ref imageId, cancellationToken);
         }
+        writer.WriteElement(new W.SectionProperties(
+            new W.PageSize { Width = 12_240U, Height = 15_840U },
+            new W.PageMargin { Left = 720U, Right = 720U, Top = 720, Bottom = 720, Header = 360U, Footer = 360U, Gutter = 0U }));
         writer.WriteEndElement();
         writer.WriteEndElement();
-        if (!foundText) throw new DomainException("ErrorPdfNoEditableText");
-    }
-
-    private static string ValidXmlText(string line)
-    {
-        var text = new StringBuilder(line.Length);
-        foreach (var rune in line.EnumerateRunes())
-            if (rune.Value is 9 or >= 32 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000)
-                text.Append(rune.ToString());
-        return text.ToString();
+        if (!hasContent) throw new DomainException("ErrorPdfNoEditableText");
     }
 
     public static async Task WriteSlidesAsync(PdfDocument pdf, Stream output, CancellationToken cancellationToken)
