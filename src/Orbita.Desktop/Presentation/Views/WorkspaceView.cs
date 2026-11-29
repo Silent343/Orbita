@@ -24,7 +24,7 @@ public sealed class WorkspaceView : UserControl
     public WorkspaceView(WorkspaceViewModel viewModel, FilePickerService picker, Action<Exception> error)
     {
         _viewModel = viewModel;
-        var page = new StackPanel { Spacing = 22, MaxWidth = 1040, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var page = new StackPanel { Spacing = 22 };
         var eyebrow = Ui.Text(viewModel.L, "WorkspaceEyebrow", 11, .7);
         eyebrow.CharacterSpacing = 160;
         eyebrow.Foreground = Ui.ResourceBrush("OrbitAccentBrush");

@@ -5,12 +5,14 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using DrawingGradient = System.Drawing.Drawing2D.LinearGradientBrush;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Orbita.Desktop.Presentation;
 using Orbita.Desktop.Presentation.Controls;
+using Orbita.Desktop.Presentation.Views;
 using Orbita.Desktop.WindowsIntegration;
 using Orbita.Files.Domain;
 using Orbita.Localization;
@@ -52,6 +54,7 @@ internal static class UiVerification
                 await SaveScreenshotAsync(window.VerificationRoot, Path.Combine(directory, page + ".png"));
             }
             window.ShowPage("workspace");
+            results["workspace.available-width"] = await VerifyWorkspaceWidthAsync(window, directory);
             VerifyOverlay(window.VerificationOverlay, directory);
             VerifyConversionActions(window.VerificationOverlay, directory);
             results["overlay.new-conversion-actions"] = true;
@@ -62,6 +65,30 @@ internal static class UiVerification
         catch (Exception exception) { results["success"] = false; results["error"] = exception.ToString(); }
         await File.WriteAllTextAsync(Path.Combine(directory, "ui-verification.json"), JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
         window.Close();
+    }
+
+    private static async Task<double[]> VerifyWorkspaceWidthAsync(MainWindow window, string directory)
+    {
+        var presenter = (OverlappedPresenter)window.AppWindow.Presenter;
+        var widths = new List<double>();
+        foreach (var maximize in new[] { false, true })
+        {
+            if (maximize) presenter.Maximize();
+            await Task.Delay(400);
+            var root = window.VerificationRoot;
+            root.UpdateLayout();
+            var workspace = Descendants(root).OfType<WorkspaceView>().Single();
+            var scroll = (ScrollViewer)workspace.Content;
+            var page = (FrameworkElement)scroll.Content;
+            var left = page.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).X;
+            if (Math.Abs(left) > 2 || Math.Abs(page.ActualWidth - scroll.ViewportWidth) > 2)
+                throw new InvalidOperationException($"Workspace starts at {left:F1} and uses {page.ActualWidth:F1} of {scroll.ViewportWidth:F1} available DIPs.");
+            widths.Add(scroll.ViewportWidth);
+            if (maximize)
+                await SaveScreenshotAsync(root, Path.Combine(directory, "workspace-maximized.png"));
+        }
+        presenter.Restore();
+        return [.. widths];
     }
 
     private static void VerifyOverlay(OverlayWindow overlay, string directory)
