@@ -52,9 +52,9 @@ internal static class UiVerification
                 results[$"{page}.live-language-change"] = true;
                 localizer.ChangeLanguage("es");
                 await SaveScreenshotAsync(window.VerificationRoot, Path.Combine(directory, page + ".png"));
+                results[$"{page}.available-width"] = await VerifyPageWidthAsync(window, page, directory);
             }
             window.ShowPage("workspace");
-            results["workspace.available-width"] = await VerifyWorkspaceWidthAsync(window, directory);
             VerifyOverlay(window.VerificationOverlay, directory);
             VerifyConversionActions(window.VerificationOverlay, directory);
             results["overlay.new-conversion-actions"] = true;
@@ -67,7 +67,7 @@ internal static class UiVerification
         window.Close();
     }
 
-    private static async Task<double[]> VerifyWorkspaceWidthAsync(MainWindow window, string directory)
+    private static async Task<double[]> VerifyPageWidthAsync(MainWindow window, string name, string directory)
     {
         var presenter = (OverlappedPresenter)window.AppWindow.Presenter;
         var widths = new List<double>();
@@ -77,15 +77,15 @@ internal static class UiVerification
             await Task.Delay(400);
             var root = window.VerificationRoot;
             root.UpdateLayout();
-            var workspace = Descendants(root).OfType<WorkspaceView>().Single();
-            var scroll = (ScrollViewer)workspace.Content;
+            var view = Descendants(root).OfType<UserControl>().Single(element => element is WorkspaceView or SettingsView or HistoryView);
+            var scroll = (ScrollViewer)view.Content;
             var page = (FrameworkElement)scroll.Content;
             var left = page.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).X;
             if (Math.Abs(left) > 2 || Math.Abs(page.ActualWidth - scroll.ViewportWidth) > 2)
-                throw new InvalidOperationException($"Workspace starts at {left:F1} and uses {page.ActualWidth:F1} of {scroll.ViewportWidth:F1} available DIPs.");
+                throw new InvalidOperationException($"{name} starts at {left:F1} and uses {page.ActualWidth:F1} of {scroll.ViewportWidth:F1} available DIPs.");
             widths.Add(scroll.ViewportWidth);
             if (maximize)
-                await SaveScreenshotAsync(root, Path.Combine(directory, "workspace-maximized.png"));
+                await SaveScreenshotAsync(root, Path.Combine(directory, name + "-maximized.png"));
         }
         presenter.Restore();
         return [.. widths];

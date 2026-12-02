@@ -14,7 +14,7 @@ public sealed class HistoryView : UserControl
     {
         _viewModel = viewModel;
         _error = error;
-        var page = new StackPanel { Spacing = 24, MaxWidth = 1040, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var page = new StackPanel { Spacing = 24 };
         page.Children.Add(Ui.Heading(viewModel.L, "HistoryTitle", "HistoryDescription"));
         var refresh = Ui.Button(viewModel.L, "Refresh", "\uE72C");
         refresh.Click += async (_, _) => await LoadAsync();

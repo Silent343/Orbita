@@ -14,7 +14,7 @@ public sealed class SettingsView : UserControl
     {
         _viewModel = viewModel;
         _error = error;
-        var page = new StackPanel { Spacing = 22, MaxWidth = 1040, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var page = new StackPanel { Spacing = 22 };
         page.Children.Add(Ui.Heading(viewModel.L, "SettingsTitle", "SettingsDescription"));
 
         var language = CreateChoice("Language", [("es", "LanguageSpanish"), ("en", "LanguageEnglish")], viewModel.Current.Language);
