@@ -55,7 +55,7 @@ Las pruebas automatizadas cubren archivos Office editables, OCR de un PDF mixto,
 | CSV, JSON tabular y Parquet | Convertir los datos entre los tres formatos. Abrir CSV en Excel como XLSX |
 | TXT | Guardar una copia como TXT o Markdown, o exportar a Word, HTML y EPUB |
 
-Al convertir PDF, Word o HTML a Markdown, conserva el `.md` junto con sus archivos de imagen. En HTML, las imágenes incrustadas y las de la carpeta del documento se guardan localmente. Las imágenes remotas quedan como enlaces.
+Cada exportación Markdown crea una carpeta con el nombre del archivo original. Dentro quedan el `.md` y la subcarpeta `imagenes/`, enlazada desde el documento. En HTML, las imágenes incrustadas y las de la carpeta del documento se guardan localmente. Las imágenes remotas quedan como enlaces.
 | Cualquier archivo | Crear un ZIP con el archivo |
 
 Incluye cancelación, historial local de los últimos 200 resultados, preferencias persistentes y un registro de errores. Todo se procesa en el equipo; no se envían archivos a servidores.

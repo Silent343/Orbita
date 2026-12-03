@@ -11,9 +11,15 @@ internal static class PdfMarkdownExporter
 {
     public static async Task<ActionResult> ExportAsync(ActionRequest request, CancellationToken token)
     {
+        using var output = new MarkdownOutput(request);
+        await WriteAsync(request, output, token);
+        return output.Complete(token);
+    }
+
+    private static async Task WriteAsync(ActionRequest request, MarkdownOutput output, CancellationToken token)
+    {
         using var source = PdfDocument.Open(request.File.Path);
         using var ocr = new PdfPageOcr(request.File.Path);
-        using var output = new MarkdownOutput(request);
         await using var writer = new StreamWriter(output.Text, new UTF8Encoding(false), leaveOpen: true);
         var hasContent = false;
         foreach (var page in source.GetPages())
@@ -97,7 +103,6 @@ internal static class PdfMarkdownExporter
 
         if (!hasContent) throw new DomainException("ErrorPdfNoEditableText");
         await writer.FlushAsync(token);
-        return output.Complete(token);
     }
 
     private static string Table(PdfTableGrid grid, Word[] words)

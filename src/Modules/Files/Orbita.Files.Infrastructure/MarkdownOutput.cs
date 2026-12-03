@@ -8,20 +8,39 @@ internal sealed class MarkdownOutput : IDisposable
 {
     public const int MaxImageBytes = 64 * 1024 * 1024;
     private const long MaxTotalImageBytes = 512L * 1024 * 1024;
-    private readonly ActionRequest _request;
-    private readonly OutputFile _document;
+    private const string ImagesFolder = "imagenes";
+    private readonly string _outputDirectory;
+    private readonly string _workingDirectory;
+    private readonly string _imagesDirectory;
     private readonly string _stem;
-    private readonly List<OutputFile> _images = [];
+    private readonly string _documentName;
+    private readonly FileStream _document;
+    private readonly List<string> _images = [];
     private long _imageBytes;
+    private bool _published;
 
     public MarkdownOutput(ActionRequest request)
     {
-        _request = request;
-        _document = OutputFile.Create(request.OutputDirectory, Path.GetFileNameWithoutExtension(request.File.Name), ".md");
-        _stem = Path.GetFileNameWithoutExtension(_document.Path);
+        _outputDirectory = Path.GetFullPath(request.OutputDirectory);
+        var stem = Path.GetFileNameWithoutExtension(request.File.Name).TrimEnd(' ', '.');
+        _stem = stem.Length > 0 ? stem : "Markdown";
+        _documentName = _stem + ".md";
+        _workingDirectory = Path.Combine(_outputDirectory, $".orbita-markdown-{Guid.NewGuid():N}");
+        _imagesDirectory = Path.Combine(_workingDirectory, ImagesFolder);
+        try
+        {
+            Directory.CreateDirectory(_imagesDirectory);
+            _document = new FileStream(Path.Combine(_workingDirectory, _documentName),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        }
+        catch
+        {
+            RemoveUnpublishedFiles();
+            throw;
+        }
     }
 
-    public Stream Text => _document.Stream;
+    public Stream Text => _document;
 
     public async Task<string?> AddImageAsync(Stream input, long length, string extensionHint, CancellationToken token)
     {
@@ -43,28 +62,58 @@ internal sealed class MarkdownOutput : IDisposable
         var extension = ImageExtension(header.AsSpan(0, read));
         if (extension is null) return null;
 
-        var output = OutputFile.Create(_request.OutputDirectory, $"{_stem}-imagen-{_images.Count + 1:000}", extension);
-        _images.Add(output);
-        await output.Stream.WriteAsync(header.AsMemory(0, read), token);
-        await input.CopyToAsync(output.Stream, token);
-        _imageBytes += output.Stream.Length;
-        return Uri.EscapeDataString(Path.GetFileName(output.Path));
+        var name = $"imagen-{_images.Count + 1:000}{extension}";
+        _images.Add(name);
+        await using var output = new FileStream(Path.Combine(_imagesDirectory, name), FileMode.CreateNew,
+            FileAccess.Write, FileShare.None);
+        await output.WriteAsync(header.AsMemory(0, read), token);
+        await input.CopyToAsync(output, token);
+        _imageBytes += output.Length;
+        return $"{ImagesFolder}/{name}";
     }
 
     public ActionResult Complete(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var result = new ActionResult([_document.Path, .. _images.Select(image => image.Path)],
-            _document.Stream.Length + _imageBytes);
-        foreach (var image in _images) image.Commit();
-        _document.Commit();
-        return result;
+        var size = _document.Length + _imageBytes;
+        _document.Dispose();
+        for (var suffix = 0; suffix < 10_000; suffix++)
+        {
+            token.ThrowIfCancellationRequested();
+            var name = suffix == 0 ? _stem : $"{_stem} ({suffix})";
+            var destination = Path.Combine(_outputDirectory, name);
+            // Move within the output directory to publish the whole export without replacing an existing folder.
+            try { Directory.Move(_workingDirectory, destination); }
+            catch (IOException) when (Directory.Exists(destination) || File.Exists(destination)) { continue; }
+
+            _published = true;
+            return new ActionResult([Path.Combine(destination, _documentName),
+                .. _images.Select(image => Path.Combine(destination, ImagesFolder, image))], size);
+        }
+        throw new IOException("Markdown output folder names exhausted.");
     }
 
     public void Dispose()
     {
         _document.Dispose();
-        foreach (var image in _images) image.Dispose();
+        if (!_published) RemoveUnpublishedFiles();
+    }
+
+    private void RemoveUnpublishedFiles()
+    {
+        try
+        {
+            if (!Directory.Exists(_workingDirectory)) return;
+            File.Delete(Path.Combine(_workingDirectory, _documentName));
+            if (Directory.Exists(_imagesDirectory))
+            {
+                foreach (var image in _images) File.Delete(Path.Combine(_imagesDirectory, image));
+                Directory.Delete(_imagesDirectory);
+            }
+            Directory.Delete(_workingDirectory);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static string? ImageExtension(ReadOnlySpan<byte> header)

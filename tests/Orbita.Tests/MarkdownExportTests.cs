@@ -15,7 +15,7 @@ public sealed class MarkdownExportTests
     private static string Fixture => Path.Combine(AppContext.BaseDirectory, "Fixtures", "ocr-page.png");
 
     [Fact]
-    public async Task Pdf_exports_a_heading_an_editable_table_and_an_adjacent_image()
+    public async Task Pdf_exports_a_heading_a_table_and_images_into_unique_named_folders()
     {
         using var work = new TemporaryWorkspace();
         var input = work.FilePath("Informe Perú.pdf");
@@ -36,15 +36,32 @@ public sealed class MarkdownExportTests
         page.AddText("42.00", 11, new PdfPoint(185, 447), font);
         await File.WriteAllBytesAsync(input, pdf.Build());
 
-        var first = await ConvertAsync(input, "pdf.md", work.Root);
-        var second = await ConvertAsync(input, "pdf.md", work.Root);
-        Assert.Empty(first.OutputPaths.Intersect(second.OutputPaths));
-        foreach (var result in new[] { first, second })
+        var results = await Task.WhenAll(ConvertAsync(input, "pdf.md", work.Root), ConvertAsync(input, "pdf.md", work.Root));
+        Assert.Empty(results[0].OutputPaths.Intersect(results[1].OutputPaths));
+        Assert.Equal(new[] { "Informe Perú", "Informe Perú (1)" },
+            Directory.EnumerateDirectories(work.Root).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        foreach (var result in results)
         {
             var text = await VerifyAsync(result);
             Assert.Contains("# Informe visual", text);
             Assert.Contains("Texto del documento.", text);
+            Assert.Equal("Informe Perú.md", Path.GetFileName(result.OutputPaths[0]));
         }
+    }
+
+    [Fact]
+    public async Task Plain_text_exports_to_a_named_markdown_folder_without_loose_files()
+    {
+        using var work = new TemporaryWorkspace();
+        var source = work.FilePath("Notas de prueba.txt");
+        await File.WriteAllTextAsync(source, "Una línea");
+        var result = await ConvertAsync(source, "text.md", work.Root);
+        var markdown = Assert.Single(result.OutputPaths);
+        var directory = work.FilePath("Notas de prueba");
+        Assert.Equal(Path.Combine(directory, "Notas de prueba.md"), markdown);
+        Assert.Equal("Una línea", await File.ReadAllTextAsync(markdown));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, "imagenes")));
+        Assert.False(File.Exists(work.FilePath("Notas de prueba.md")));
     }
 
     [ConversionEngineFact("ORBITA_PANDOC")]
@@ -63,7 +80,9 @@ public sealed class MarkdownExportTests
         await process.WaitForExitAsync();
         Assert.Equal(0, process.ExitCode);
 
-        var text = await VerifyAsync(await ConvertAsync(input, "markup.md", work.Root));
+        var result = await ConvertAsync(input, "markup.md", work.Root);
+        Assert.Equal(Path.Combine(work.Root, "Imagen en Word", "Imagen en Word.md"), result.OutputPaths[0]);
+        var text = await VerifyAsync(result);
         Assert.Contains("## Informe visual", text);
         Assert.Contains("**Texto del documento**", text);
     }
@@ -82,7 +101,7 @@ public sealed class MarkdownExportTests
         Assert.Equal(2, result.OutputPaths.Count);
         var text = await File.ReadAllTextAsync(result.OutputPaths[0]);
         Assert.Contains("9742", text);
-        Assert.Contains(Path.GetFileName(result.OutputPaths[1]), text);
+        Assert.Contains("imagenes/" + Path.GetFileName(result.OutputPaths[1]), text);
     }
 
     [ConversionEngineFact("ORBITA_PANDOC")]
@@ -104,6 +123,7 @@ public sealed class MarkdownExportTests
             """);
         var output = work.FilePath("salida");
         var result = await ConvertAsync(html, "markup.md", output);
+        Assert.Equal(Path.Combine(output, "Informe", "Informe.md"), result.OutputPaths[0]);
         var text = await VerifyAsync(result, 2);
         Assert.Contains("## Informe visual", text);
         Assert.Contains("https://example.invalid/foto.png", text);
@@ -129,7 +149,7 @@ public sealed class MarkdownExportTests
     private static async Task<ActionResult> ConvertAsync(string input, string action, string output)
     {
         var asset = await new LocalFileInspector().InspectAsync(input);
-        return await new FileActions(new ActionCatalog(), [new PdfActionHandler(), new ExternalConversionHandler()])
+        return await new FileActions(new ActionCatalog(), [new PdfActionHandler(), new ExternalConversionHandler(), new TextActionHandler()])
             .ExecuteAsync(new ActionRequest(asset, action, output));
     }
 
@@ -138,6 +158,7 @@ public sealed class MarkdownExportTests
         Assert.Equal(imageCount + 1, result.OutputPaths.Count);
         var markdown = result.OutputPaths[0];
         Assert.Equal(".md", Path.GetExtension(markdown));
+        var folder = Path.GetDirectoryName(markdown)!;
         var text = await File.ReadAllTextAsync(markdown);
         Assert.Matches(@"\|\s*Concepto\s*\|\s*Importe\s*\|", text);
         Assert.Matches(@"\|\s*-+\s*\|\s*-+\s*\|", text);
@@ -146,8 +167,8 @@ public sealed class MarkdownExportTests
             .Select(match => Uri.UnescapeDataString(match.Groups[1].Value)).ToArray();
         Assert.All(result.OutputPaths.Skip(1), file =>
         {
-            Assert.Equal(Path.GetDirectoryName(markdown), Path.GetDirectoryName(file));
-            Assert.Contains(Path.GetFileName(file), embedded);
+            Assert.Equal(Path.Combine(folder, "imagenes"), Path.GetDirectoryName(file));
+            Assert.Contains("imagenes/" + Path.GetFileName(file), embedded);
             Assert.True(new FileInfo(file).Length > 8);
         });
         return text;
