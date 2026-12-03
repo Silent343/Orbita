@@ -17,7 +17,8 @@ public sealed class PdfActionHandler : IFileActionHandler
 
     public Task<ActionResult> ExecuteAsync(ActionRequest request, CancellationToken cancellationToken) => request.ActionId switch
     {
-        "pdf.txt" or "pdf.md" => ExtractTextAsync(request, cancellationToken),
+        "pdf.txt" => ExtractTextAsync(request, cancellationToken),
+        "pdf.md" => Task.Run(() => PdfMarkdownExporter.ExportAsync(request, cancellationToken), cancellationToken),
         "pdf.word" or "pdf.pptx" => ExportOfficeAsync(request, cancellationToken),
         _ => RenderPagesAsync(request, cancellationToken)
     };
@@ -43,8 +44,7 @@ public sealed class PdfActionHandler : IFileActionHandler
 
     private static async Task<ActionResult> ExtractTextAsync(ActionRequest request, CancellationToken cancellationToken)
     {
-        using var output = OutputFile.Create(request.OutputDirectory, Path.GetFileNameWithoutExtension(request.File.Name),
-            request.ActionId == "pdf.md" ? ".md" : ".txt");
+        using var output = OutputFile.Create(request.OutputDirectory, Path.GetFileNameWithoutExtension(request.File.Name), ".txt");
         await Task.Run(async () =>
         {
             using var document = TextPdf.Open(request.File.Path);
@@ -52,7 +52,7 @@ public sealed class PdfActionHandler : IFileActionHandler
             foreach (var page in document.GetPages())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (page.Number > 1) await writer.WriteLineAsync(request.ActionId == "pdf.md" ? "\n---\n" : "\f");
+                if (page.Number > 1) await writer.WriteLineAsync("\f");
                 await writer.WriteLineAsync(ContentOrderTextExtractor.GetText(page).AsMemory(), cancellationToken);
             }
             await writer.FlushAsync(cancellationToken);

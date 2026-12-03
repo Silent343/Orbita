@@ -10,6 +10,19 @@ namespace Orbita.Files.Infrastructure;
 
 internal static partial class BookConversions
 {
+    public static async Task<ActionResult> ConvertMarkdownAsync(ActionRequest request, ConversionWork work, CancellationToken token)
+    {
+        var reader = request.File.Extension switch
+        {
+            ".docx" => "docx",
+            ".html" or ".htm" => "html-raw_html",
+            _ => throw new DomainException("ErrorTextConversion")
+        };
+        var source = await work.StageAsync(request.File.Path, "source" + request.File.Extension, token);
+        if (reader == "docx") OfficeConversions.CheckOpenXml(source, "word/document.xml", "ErrorTextConversion", token);
+        return await PandocMarkdownExporter.ExportAsync(request, FindPandoc(), source, reader, work, token);
+    }
+
     public static async Task<IReadOnlyList<string>> ConvertAsync(ActionRequest request, ConversionWork work, CancellationToken token)
     {
         var source = await work.StageAsync(request.File.Path, "source" + request.File.Extension, token);
@@ -25,12 +38,7 @@ internal static partial class BookConversions
             return [work.RequireOutput(book, "ErrorBookConversion")];
         }
 
-        var pandoc = ConversionWork.FindTool("ORBITA_PANDOC", "pandoc.exe", "ErrorPandocMissing",
-            ConversionWork.LocalTool("pandoc", "pandoc.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Pandoc", "pandoc.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pandoc", "pandoc.exe"),
-            ConversionWork.WinGetLink("pandoc.exe", Environment.SpecialFolder.LocalApplicationData),
-            ConversionWork.WinGetLink("pandoc.exe", Environment.SpecialFolder.ProgramFiles));
+        var pandoc = FindPandoc();
         const string error = "ErrorTextConversion";
         if (request.File.Extension == ".docx") OfficeConversions.CheckOpenXml(source, "word/document.xml", error, token);
         if (request.File.Extension == ".epub") CheckEpub(source, token);
@@ -56,7 +64,6 @@ internal static partial class BookConversions
         var (extension, writer) = request.ActionId switch
         {
             "markup.html" => (".html", "html5"),
-            "markup.md" => (".md", "gfm-raw_html"),
             "markup.docx" => (".docx", "docx"),
             "markup.epub" => (".epub", "epub3"),
             "markup.txt" => (".txt", "plain"),
@@ -70,6 +77,13 @@ internal static partial class BookConversions
         await work.RunAsync(pandoc, arguments, error, token);
         return [work.RequireOutput(output, error)];
     }
+
+    private static string FindPandoc() => ConversionWork.FindTool("ORBITA_PANDOC", "pandoc.exe", "ErrorPandocMissing",
+        ConversionWork.LocalTool("pandoc", "pandoc.exe"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Pandoc", "pandoc.exe"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pandoc", "pandoc.exe"),
+        ConversionWork.WinGetLink("pandoc.exe", Environment.SpecialFolder.LocalApplicationData),
+        ConversionWork.WinGetLink("pandoc.exe", Environment.SpecialFolder.ProgramFiles));
 
     private static void CheckEpub(string path, CancellationToken token)
     {

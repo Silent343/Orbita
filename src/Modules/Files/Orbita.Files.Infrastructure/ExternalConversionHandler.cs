@@ -13,6 +13,8 @@ public sealed class ExternalConversionHandler : IFileActionHandler
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var work = new ConversionWork();
+        if (request.ActionId == "markup.md")
+            return await BookConversions.ConvertMarkdownAsync(request, work, cancellationToken);
         var results = request.ActionId.Split('.')[0] switch
         {
             "video" => await MediaConversions.ConvertAsync(request, work, cancellationToken),

@@ -13,6 +13,11 @@ internal static partial class SvgImageCodec
     public static void Write(string path, Stream output, MagickFormat format)
     {
         using var input = File.OpenRead(path);
+        Write(input, output, format);
+    }
+
+    internal static void Write(Stream input, Stream output, MagickFormat format)
+    {
         using var local = ReadLocalSvg(input);
         using var svg = new SKSvg();
         var picture = svg.Load(local) ?? throw new DomainException("ErrorInvalidImage");

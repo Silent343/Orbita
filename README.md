@@ -39,7 +39,7 @@ Las pruebas automatizadas cubren archivos Office editables, OCR de un PDF mixto,
 
 | Entrada | Acciones |
 | --- | --- |
-| PDF | Crear Word (DOCX) con texto editable, tamaño de página, alineación, márgenes y espaciado reconstruidos, imágenes incrustadas y tablas con cuadrícula detectable. Aplicar OCR en español e inglés a escaneos. Crear PowerPoint (PPTX), extraer texto a TXT o Markdown, o renderizar páginas a PNG o JPG |
+| PDF | Crear Word (DOCX) o Markdown con texto editable, imágenes y tablas con cuadrícula detectable. Word reconstruye el tamaño de página, la alineación y el espaciado. Markdown reconoce títulos por su tamaño. Aplicar OCR en español e inglés a escaneos, crear PowerPoint (PPTX), extraer texto a TXT o renderizar páginas a PNG o JPG |
 | DOCX | Exportar a PDF con LibreOffice usando una copia temporal sin referencias externas activas, o a Markdown, HTML, EPUB o texto con Pandoc |
 | PNG, JPG, BMP, TIFF | Convertir entre estos formatos y a WebP. Reunir fotos en un PDF, recortar, redimensionar, girar y comprimir |
 | HEIC, HEIF, AVIF, RAW compatible | Convertir a JPG, PNG, WebP o TIFF, o añadir al PDF de fotos |
@@ -54,6 +54,8 @@ Las pruebas automatizadas cubren archivos Office editables, OCR de un PDF mixto,
 | XLS, XLSX y ODS | Exportar a PDF o a un CSV por hoja. Convertir XLS y ODS a XLSX |
 | CSV, JSON tabular y Parquet | Convertir los datos entre los tres formatos. Abrir CSV en Excel como XLSX |
 | TXT | Guardar una copia como TXT o Markdown, o exportar a Word, HTML y EPUB |
+
+Al convertir PDF, Word o HTML a Markdown, conserva el `.md` junto con sus archivos de imagen. En HTML, las imágenes incrustadas y las de la carpeta del documento se guardan localmente. Las imágenes remotas quedan como enlaces.
 | Cualquier archivo | Crear un ZIP con el archivo |
 
 Incluye cancelación, historial local de los últimos 200 resultados, preferencias persistentes y un registro de errores. Todo se procesa en el equipo; no se envían archivos a servidores.

@@ -17,9 +17,7 @@ internal static class PdfWordLayout
     public static bool WritePage(Page page, PdfWordPage geometry, MainDocumentPart document, OpenXmlWriter writer,
         IReadOnlyList<IPdfImage> images, string? ocrText, ref uint imageId, CancellationToken token)
     {
-        var words = ocrText is null
-            ? page.GetWords(NearestNeighbourWordExtractor.Instance).Where(word => !string.IsNullOrWhiteSpace(word.Text)).ToArray()
-            : [];
+        var words = ocrText is null ? Words(page) : [];
         var remaining = new HashSet<Word>(words);
         var blocks = new List<PdfWordPage.Block>();
         var tables = new List<PdfTableGrid>();
@@ -58,8 +56,6 @@ internal static class PdfWordLayout
         foreach (var image in images)
         {
             token.ThrowIfCancellationRequested();
-            if (image.BoundingBox.Width <= 1 || image.BoundingBox.Height <= 1
-                || (long)image.WidthInSamples * image.HeightInSamples > 50_000_000) continue;
             var part = AddImage(document, image);
             if (part is null) continue;
             var bounds = image.BoundingBox;
@@ -101,7 +97,10 @@ internal static class PdfWordLayout
         }
     }
 
-    private static IEnumerable<Word[]> Lines(IEnumerable<Word> words)
+    internal static Word[] Words(Page page) => page.GetWords(NearestNeighbourWordExtractor.Instance)
+        .Where(word => !string.IsNullOrWhiteSpace(word.Text)).ToArray();
+
+    internal static IEnumerable<Word[]> Lines(IEnumerable<Word> words)
     {
         var line = new List<Word>();
         var baseline = double.PositiveInfinity;
@@ -220,22 +219,22 @@ internal static class PdfWordLayout
 
     private static ImagePart? AddImage(MainDocumentPart document, IPdfImage image)
     {
-        byte[] bytes;
-        ImagePart part;
-        if (image.TryGetPng(out var png) && png is { Length: > 0 })
-        {
-            bytes = png;
-            part = document.AddImagePart(ImagePartType.Png);
-        }
-        else if (image.RawBytes.StartsWith(new byte[] { 0xff, 0xd8, 0xff }))
-        {
-            bytes = image.RawBytes.ToArray();
-            part = document.AddImagePart(ImagePartType.Jpeg);
-        }
-        else return null;
-        using var stream = new MemoryStream(bytes, writable: false);
+        if (ReadImage(image) is not { } data) return null;
+        var part = document.AddImagePart(data.Extension == ".png" ? ImagePartType.Png : ImagePartType.Jpeg);
+        using var stream = new MemoryStream(data.Bytes, writable: false);
         part.FeedData(stream);
         return part;
+    }
+
+    internal static (byte[] Bytes, string Extension)? ReadImage(IPdfImage image)
+    {
+        if (image.BoundingBox.Width <= 1 || image.BoundingBox.Height <= 1
+            || (long)image.WidthInSamples * image.HeightInSamples > 50_000_000) return null;
+        if (image.TryGetPng(out var png) && png is { Length: > 0 })
+            return (png, ".png");
+        if (image.RawBytes.StartsWith(new byte[] { 0xff, 0xd8, 0xff }))
+            return (image.RawBytes.ToArray(), ".jpg");
+        return null;
     }
 
     private static W.Paragraph Image(string relation, double width, double height, uint id)
