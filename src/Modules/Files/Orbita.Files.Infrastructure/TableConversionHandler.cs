@@ -25,6 +25,20 @@ public sealed class TableConversionHandler : IFileActionHandler
         return await work.PublishAsync(request, [work.RequireOutput(output, "ErrorTableConversion")], token);
     }
 
+    internal static async Task<IReadOnlyList<string>> ConvertSheetsAsync(IReadOnlyList<string> sheets,
+        string format, ConversionWork work, CancellationToken token)
+    {
+        var outputs = new List<string>();
+        var options = format == "json" ? "FORMAT JSON, ARRAY true" : "FORMAT PARQUET";
+        foreach (var sheet in sheets)
+        {
+            var output = Path.ChangeExtension(sheet, format);
+            await Task.Run(() => Convert(".csv", work.DirectoryPath, sheet, output, options, token), token);
+            outputs.Add(work.RequireOutput(output, "ErrorTableConversion"));
+        }
+        return outputs;
+    }
+
     private static void Convert(string extension, string directory, string source, string output, string options, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

@@ -11,11 +11,13 @@ public sealed class ImageActionHandler : IFileActionHandler
 {
     public bool CanHandle(string actionId) => actionId is "image.jpg" or "image.png" or "image.bmp" or "image.tiff"
         or "image.crop" or "image.resize" or "image.rotate" or "image.compress"
-        or "image.webp" or "image.ico" or "image.gif.frames" or "image.svg.pdf";
+        or "image.avif" or "image.heic" or "image.target" or "image.webp" or "image.ico" or "image.gif.frames" or "image.svg.pdf";
 
     public async Task<ActionResult> ExecuteAsync(ActionRequest request, CancellationToken cancellationToken)
     {
-        if (!request.File.UsesWindowsBitmap || request.ActionId is "image.webp" or "image.ico")
+        if (request.ActionId == "image.heic")
+            return await HeicExporter.ExportAsync(request, cancellationToken);
+        if (!request.File.UsesWindowsBitmap || request.ActionId is "image.target" or "image.avif" or "image.webp" or "image.ico")
             return await Task.Run(() => AdvancedImageExport.Convert(request, cancellationToken), cancellationToken);
         await using var input = File.OpenRead(request.File.Path);
         using var inputStream = input.AsRandomAccessStream();

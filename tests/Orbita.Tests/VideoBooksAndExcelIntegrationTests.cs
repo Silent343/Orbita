@@ -110,6 +110,8 @@ public sealed partial class VideoBooksAndExcelTests
         }
         var azw = (await ConvertAsync(epub, "book.azw3", work.Root)).OutputPaths.Single();
         Assert.Equal("BOOKMOBI", Encoding.ASCII.GetString(await File.ReadAllBytesAsync(azw), 60, 8));
+        var roundtrip = (await ConvertAsync(azw, "book.epub", work.Root)).OutputPaths.Single();
+        using (var restored = ZipFile.OpenRead(roundtrip)) Assert.NotNull(restored.GetEntry("META-INF/container.xml"));
         var pdfPath = (await ConvertAsync(epub, "book.pdf", work.Root)).OutputPaths.Single();
         using var pdf = UglyToad.PdfPig.PdfDocument.Open(pdfPath);
         Assert.Contains("first chapter", string.Join(" ", pdf.GetPages().Select(page => page.Text)),

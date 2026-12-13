@@ -31,8 +31,12 @@ internal static partial class BookConversions
             var calibre = ConversionWork.FindTool("ORBITA_CALIBRE", "ebook-convert.exe", "ErrorCalibreMissing",
                 ConversionWork.LocalTool("calibre", "ebook-convert.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Calibre2", "ebook-convert.exe"));
-            CheckEpub(source, token);
-            var book = work.PathFor(request.ActionId == "book.azw3" ? "result.azw3" : "result.pdf");
+            if (request.File.Extension == ".epub") CheckEpub(source, token);
+            var book = work.PathFor(request.ActionId switch
+            {
+                "book.azw3" => "result.azw3", "book.epub" => "result.epub", "book.pdf" => "result.pdf",
+                _ => throw new DomainException("ErrorBookConversion")
+            });
             await work.RunAsync(calibre, [source, book], "ErrorBookConversion", token,
                 new Dictionary<string, string> { ["CALIBRE_CONFIG_DIRECTORY"] = work.PathFor("calibre-config") });
             return [work.RequireOutput(book, "ErrorBookConversion")];

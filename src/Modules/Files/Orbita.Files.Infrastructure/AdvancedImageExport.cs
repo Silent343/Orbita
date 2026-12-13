@@ -12,6 +12,8 @@ internal static class AdvancedImageExport
         if (request.ActionId == "image.gif.frames") return ExtractFrames(request, cancellationToken);
         var (extension, format) = request.ActionId switch
         {
+            "image.avif" => (".avif", MagickFormat.Avif),
+            "image.target" => (".jpg", MagickFormat.Jpeg),
             "image.jpg" => (".jpg", MagickFormat.Jpeg),
             "image.png" => (".png", MagickFormat.Png),
             "image.webp" => (".webp", MagickFormat.WebP),
@@ -30,7 +32,10 @@ internal static class AdvancedImageExport
             AdvancedImageCodec.Prepare(image);
             if (format == MagickFormat.Jpeg) AdvancedImageCodec.PrepareJpeg(image);
             if (format == MagickFormat.WebP) image.Quality = 90;
-            if (format == MagickFormat.Ico) WriteIcon(image, output.Stream);
+            if (format == MagickFormat.Avif) image.Quality = 85;
+            if (request.ActionId == "image.target")
+                WriteLimited(image, output.Stream, request.Options?.TargetKiB ?? 0, cancellationToken);
+            else if (format == MagickFormat.Ico) WriteIcon(image, output.Stream);
             else image.Write(output.Stream, format);
         }
         cancellationToken.ThrowIfCancellationRequested();
@@ -38,6 +43,32 @@ internal static class AdvancedImageExport
         if (length == 0) throw new DomainException("ErrorInvalidImage");
         output.Commit();
         return new ActionResult([output.Path], length);
+    }
+
+    private static void WriteLimited(IMagickImage<byte> image, Stream target, int kib, CancellationToken token)
+    {
+        if (kib is < 1 or > 102400) throw new DomainException("ErrorTarget");
+        while (true)
+        {
+            byte[]? best = null;
+            int low = 35, high = 95;
+            while (low <= high)
+            {
+                token.ThrowIfCancellationRequested();
+                var quality = (low + high) / 2;
+                image.Quality = (uint)quality;
+                var bytes = image.ToByteArray(MagickFormat.Jpeg);
+                if (bytes.Length <= kib * 1024)
+                {
+                    best = bytes;
+                    low = quality + 1;
+                }
+                else high = quality - 1;
+            }
+            if (best is not null) { target.Write(best); return; }
+            if (Math.Max(image.Width, image.Height) <= 16) throw new DomainException("ErrorTarget");
+            image.Resize(Math.Max(1, image.Width * 3 / 4), Math.Max(1, image.Height * 3 / 4));
+        }
     }
 
     private static void WriteIcon(IMagickImage<byte> image, Stream destination)

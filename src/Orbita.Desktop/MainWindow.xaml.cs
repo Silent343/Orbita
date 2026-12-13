@@ -186,7 +186,9 @@ public sealed partial class MainWindow : Window
             if (!action.Available) { ShowNotice(action.UnavailableReasonKey ?? "ErrorActionUnavailable", InfoBarSeverity.Warning); return; }
             ImageEditOptions? options = null;
             IReadOnlyList<string>? additionalImages = null;
-            if (_workspace.File is { } current && action.Id is "image.crop" or "image.resize" or "image.pdf" or "video.photos")
+            ConversionOptions? conversion = null;
+            if (_workspace.File is { } current && action.Id is "image.crop" or "image.resize" or "image.pdf" or "video.photos"
+                or "pdf.merge" or "pdf.extract" or "zip.multiple" or "video.trim" or "image.target")
             {
                 _actionDialogOpen = true;
                 var wasVisible = AppWindow.IsVisible;
@@ -202,7 +204,18 @@ public sealed partial class MainWindow : Window
                         finally { Root.Loaded -= onLoaded; }
                     }
                     var dialogRoot = Root.XamlRoot ?? throw new InvalidOperationException("The dialog host is unavailable.");
-                    if (action.Id is "image.pdf" or "video.photos")
+                    if (action.Id is "pdf.merge" or "zip.multiple")
+                    {
+                        var files = await _picker.PickFilesAsync(action.Id == "pdf.merge" ? ".pdf" : "*");
+                        if (files.Count == 0) return;
+                        conversion = new ConversionOptions(AdditionalFiles: files);
+                    }
+                    else if (action.Id is "pdf.extract" or "video.trim" or "image.target")
+                    {
+                        conversion = await ConversionDialog.ShowAsync(dialogRoot, action, L);
+                        if (conversion is null) return;
+                    }
+                    else if (action.Id is "image.pdf" or "video.photos")
                     {
                         var dialog = new ContentDialog
                         {
@@ -239,7 +252,7 @@ public sealed partial class MainWindow : Window
                 }
                 if (!ReferenceEquals(current, _workspace.File)) return;
             }
-            await _workspace.ExecuteAsync(action, options, additionalImages);
+            await _workspace.ExecuteAsync(action, options, additionalImages, conversion);
             if (fromOverlay && _tray.Visible)
                 _tray.ShowBalloonTip(3500, L["AppName"], _workspace.Status, Forms.ToolTipIcon.None);
             else if (!_closing) Activate();

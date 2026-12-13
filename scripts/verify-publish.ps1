@@ -6,6 +6,7 @@ $requiredFiles = @(
     'Orbita.Desktop.deps.json',
     'Orbita.Desktop.runtimeconfig.json',
     'Orbita.Desktop.pri',
+    'SharpCompress.dll',
     'tessdata\eng.traineddata',
     'tessdata\spa.traineddata',
     'x64\tesseract55.dll',

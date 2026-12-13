@@ -13,10 +13,12 @@ namespace Orbita.Files.Infrastructure;
 
 public sealed class PdfActionHandler : IFileActionHandler
 {
-    public bool CanHandle(string actionId) => actionId is "pdf.png" or "pdf.jpg" or "pdf.txt" or "pdf.md" or "pdf.word" or "pdf.pptx";
+    public bool CanHandle(string actionId) => actionId is "pdf.merge" or "pdf.split" or "pdf.extract" or "pdf.compress"
+        or "pdf.png" or "pdf.jpg" or "pdf.txt" or "pdf.md" or "pdf.word" or "pdf.pptx";
 
     public Task<ActionResult> ExecuteAsync(ActionRequest request, CancellationToken cancellationToken) => request.ActionId switch
     {
+        "pdf.merge" or "pdf.split" or "pdf.extract" or "pdf.compress" => PdfPageOperations.ExecuteAsync(request, cancellationToken),
         "pdf.txt" => ExtractTextAsync(request, cancellationToken),
         "pdf.md" => Task.Run(() => PdfMarkdownExporter.ExportAsync(request, cancellationToken), cancellationToken),
         "pdf.word" or "pdf.pptx" => ExportOfficeAsync(request, cancellationToken),
@@ -62,13 +64,13 @@ public sealed class PdfActionHandler : IFileActionHandler
         return new ActionResult([output.Path], length);
     }
 
-    private static async Task<ActionResult> RenderPagesAsync(ActionRequest request, CancellationToken cancellationToken)
+    internal static async Task<ActionResult> RenderPagesAsync(ActionRequest request, CancellationToken cancellationToken, string? source = null)
     {
-        var document = await LoadNativeAsync(request.File.Path, cancellationToken);
+        var document = await LoadNativeAsync(source ?? request.File.Path, cancellationToken);
         var reservations = new List<OutputFile>();
         try
         {
-            var extension = request.ActionId == "pdf.jpg" ? ".jpg" : ".png";
+            var extension = request.ActionId is "pdf.jpg" or "slides.jpg" ? ".jpg" : ".png";
             for (uint index = 0; index < document.PageCount; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();

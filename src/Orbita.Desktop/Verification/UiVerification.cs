@@ -167,6 +167,11 @@ internal static class UiVerification
         using var backdrop = CreateGlassBackdrop();
         (string File, string[] Actions)[] examples =
         [
+            ("audio.mp3", ["audio.wav", "audio.flac", "audio.ogg", "audio.m4a"]),
+            ("libro.mobi", ["book.epub", "book.pdf"]),
+            ("texto.odt", ["word.pdf", "word.docx"]),
+            ("archivo.7z", ["archive.extract"]),
+            ("charla.pptx", ["slides.png", "slides.jpg", "slides.pdf"]),
             ("documento.pdf", ["pdf.word", "pdf.pptx"]),
             ("documento.docx", ["word.pdf", "markup.md", "markup.epub"]),
             ("foto.heic", ["image.jpg", "image.png", "image.webp", "image.tiff", "image.pdf"]),
@@ -181,7 +186,7 @@ internal static class UiVerification
             ("notas.md", ["markup.docx", "markup.epub", "markup.html"]),
             ("notas.txt", ["markup.docx", "markup.epub", "markup.html"]),
             ("libro.epub", ["book.azw3", "book.pdf", "markup.txt", "markup.docx"]),
-            ("hojas.xlsx", ["sheet.pdf", "sheet.csv"]),
+            ("hojas.xlsx", ["sheet.pdf", "sheet.csv", "sheet.json", "sheet.parquet"]),
             ("datos.csv", ["sheet.xlsx", "table.parquet", "table.json"])
         ];
         try

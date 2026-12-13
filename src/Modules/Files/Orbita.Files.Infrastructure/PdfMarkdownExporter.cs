@@ -53,9 +53,13 @@ internal static class PdfMarkdownExporter
                     var heading = page.Number == 1 && top >= .6 * page.Height && size >= bodySize * 1.7 ? "# " : "## ";
                     blocks.Add(new Block(top, heading + Escape(text.Trim())));
                 }
-                else if (text.TrimStart().StartsWith("• ", StringComparison.Ordinal))
-                    blocks.Add(new Block(top, "- " + Escape(text.TrimStart()[2..]), left, true));
-                else blocks.Add(new Block(top, FormatLine(line), left));
+                else if (text.StartsWith("• ", StringComparison.Ordinal) || text.StartsWith("○ ", StringComparison.Ordinal)
+                    || text.StartsWith("o ", StringComparison.Ordinal) && line[0].Letters[0].FontName?.Contains("Courier") == true)
+                    blocks.Add(new Block(top, "- " + FormatLine(line[1..]), left, true));
+                else if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^(?:\d{1,3}|[a-zA-Z])[.)] "))
+                    blocks.Add(new Block(top, FormatLine(line), left, true));
+                else blocks.Add(new Block(top, FormatLine(line), left, Separate: text.Contains(": ")
+                    && Emphasis(line[0]).Length > 0 && line[0].Text.EndsWith(':')));
             }
 
             var images = page.GetImages().ToArray();
@@ -87,7 +91,8 @@ internal static class PdfMarkdownExporter
                 if (previous is not null)
                 {
                     var sameParagraph = previous.Left is { } x && block.Left is { } y && !block.ListItem
-                        && Math.Abs(x - y) <= 5 && previous.Top - block.Top < 1.65 * bodySize;
+                        && !block.Separate && (Math.Abs(x - y) <= 5 || previous.ListItem && y - x is > 0 and <= 36)
+                        && previous.Top - block.Top < 1.75 * bodySize;
                     var sameList = previous.ListItem && block.ListItem && previous.Top - block.Top < 2 * bodySize;
                     await writer.WriteAsync((sameParagraph || sameList ? "\n" : "\n\n").AsMemory(), token);
                 }
@@ -108,6 +113,7 @@ internal static class PdfMarkdownExporter
     private static string Table(PdfTableGrid grid, Word[] words)
     {
         var cells = words.ToLookup(grid.Cell);
+        if (grid.HasMerges) return HtmlTable(grid, cells);
         var columns = grid.X.Length - 1;
         var result = new StringBuilder();
         for (var row = 0; row < grid.Y.Length - 1; row++)
@@ -124,7 +130,33 @@ internal static class PdfMarkdownExporter
         return result.ToString();
     }
 
-    private static string FormatLine(Word[] line)
+    // Pipe tables cannot represent merged cells. Keep the content selectable
+    // and escape all document text independently of the generated HTML.
+    private static string HtmlTable(PdfTableGrid grid, ILookup<(int Row, int Column), Word> cells)
+    {
+        var result = new StringBuilder("<table>\n");
+        for (var row = 0; row < grid.Y.Length - 1; row++)
+        {
+            result.Append("<tr>\n");
+            for (var col = 0; col < grid.X.Length - 1; col++)
+            {
+                var span = grid.Cells[row, col];
+                if (span.Row != row || span.Column != col) continue;
+                result.Append("<td");
+                if (span.Rows > 1) result.Append($" rowspan=\"{span.Rows}\"");
+                if (span.Columns > 1) result.Append($" colspan=\"{span.Columns}\"");
+                result.Append('>');
+                var lines = PdfWordLayout.Lines(cells[(row, col)]).Select(line => FormatLine(line, true));
+                result.Append(string.Join("<br>", lines)).Append("</td>\n");
+            }
+            result.Append("</tr>\n");
+        }
+        return result.Append("</table>").ToString();
+    }
+
+    private static string FormatLine(Word[] line) => FormatLine(line, false);
+
+    private static string FormatLine(Word[] line, bool html)
     {
         var result = new StringBuilder();
         for (var index = 0; index < line.Length;)
@@ -133,13 +165,19 @@ internal static class PdfMarkdownExporter
             var end = index + 1;
             while (end < line.Length && Emphasis(line[end]) == style) end++;
             if (index > 0) result.Append(' ');
-            result.Append(style);
+            var bold = html && style.Length >= 2;
+            var italic = html && style.Length % 2 == 1;
+            if (bold) result.Append("<strong>");
+            if (italic) result.Append("<em>");
+            if (!html) result.Append(style);
             for (; index < end; index++)
             {
-                result.Append(Escape(line[index].Text));
+                result.Append(html ? System.Net.WebUtility.HtmlEncode(line[index].Text) : Escape(line[index].Text));
                 if (index + 1 < end) result.Append(' ');
             }
-            result.Append(style);
+            if (italic) result.Append("</em>");
+            if (bold) result.Append("</strong>");
+            if (!html) result.Append(style);
         }
         return result.ToString();
     }
@@ -166,5 +204,5 @@ internal static class PdfMarkdownExporter
         return result.ToString();
     }
 
-    private sealed record Block(double Top, string Markdown, double? Left = null, bool ListItem = false);
+    private sealed record Block(double Top, string Markdown, double? Left = null, bool ListItem = false, bool Separate = false);
 }

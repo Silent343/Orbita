@@ -39,7 +39,9 @@ Las pruebas automatizadas cubren archivos Office editables, OCR de un PDF mixto,
 
 | Entrada | Acciones |
 | --- | --- |
-| PDF | Crear Word (DOCX) o Markdown con texto editable, imágenes y tablas con cuadrícula detectable. Word reconstruye el tamaño de página, la alineación y el espaciado. Markdown reconoce títulos por su tamaño. Aplicar OCR en español e inglés a escaneos, crear PowerPoint (PPTX), extraer texto a TXT o renderizar páginas a PNG o JPG |
+| PDF | Crear Word (DOCX) o Markdown con texto editable, imágenes y tablas con cuadrícula detectable, incluso de una fila y con celdas combinadas. Unir PDF, separar por páginas, extraer rangos y comprimir sin rasterizar. Word reconstruye el tamaño de página, la alineación y el espaciado. Markdown reconoce títulos por su tamaño. Aplicar OCR en español e inglés a escaneos, crear PowerPoint (PPTX), extraer texto a TXT o renderizar páginas a PNG o JPG |
+| DOC, ODT, RTF | Convertir a DOCX o PDF con LibreOffice |
+| PPT, PPTX, ODP | Crear un PDF o una imagen PNG o JPG por diapositiva |
 | DOCX | Exportar a PDF con LibreOffice usando una copia temporal sin referencias externas activas, o a Markdown, HTML, EPUB o texto con Pandoc |
 | PNG, JPG, BMP, TIFF | Convertir entre estos formatos y a WebP. Reunir fotos en un PDF, recortar, redimensionar, girar y comprimir |
 | HEIC, HEIF, AVIF, RAW compatible | Convertir a JPG, PNG, WebP o TIFF, o añadir al PDF de fotos |
@@ -47,16 +49,23 @@ Las pruebas automatizadas cubren archivos Office editables, OCR de un PDF mixto,
 | SVG | Renderizar a PNG, JPG o WebP, o exportar a PDF vectorial |
 | GIF | Exportar hasta 300 fotogramas como PNG separados |
 | PNG e ICO | Crear un icono de varios tamaños desde PNG. Extraer a PNG la imagen más grande de un ICO |
-| MP4, M4V, MKV, MOV, AVI, WebM, WMV, MPEG, MPG, 3GP | Convertir a MP4 o WebM, extraer MP3, crear un GIF o guardar fotogramas PNG con FFmpeg |
-| Fotos compatibles | Crear un MP4 a partir de la foto seleccionada y otras fotos que añadas |
-| Markdown o HTML | Exportar a Word, EPUB o texto. Convertir entre Markdown y HTML |
+| MP3, FLAC, WAV, M4A, OGG | Convertir entre estos formatos con FFmpeg |
+| MP4, M4V, MKV, MOV, AVI, WebM, WMV, MPEG, MPG, 3GP | Convertir a MP4, WebM, MKV o MOV. Recortar, quitar audio, comprimir, extraer MP3, crear un GIF o guardar fotogramas PNG con FFmpeg |
+| Fotos compatibles | Exportar a AVIF o HEIC, crear JPG con un tamaño máximo o generar un MP4 con varias fotos |
+| Markdown o HTML | Exportar a PDF, Word, EPUB o texto. Convertir entre Markdown y HTML |
+| MOBI o AZW3 sin DRM | Convertir a EPUB o PDF con Calibre |
 | EPUB sin DRM | Exportar a Kindle (AZW3) o PDF con Calibre, o a Word, HTML y TXT con Pandoc |
-| XLS, XLSX y ODS | Exportar a PDF o a un CSV por hoja. Convertir XLS y ODS a XLSX |
+| XLS, XLSX y ODS | Exportar a PDF o a CSV, JSON o Parquet por hoja. Convertir XLS y ODS a XLSX |
 | CSV, JSON tabular y Parquet | Convertir los datos entre los tres formatos. Abrir CSV en Excel como XLSX |
 | TXT | Guardar una copia como TXT o Markdown, o exportar a Word, HTML y EPUB |
 
+Para **Unir PDF** o **ZIP múltiple**, el archivo que activó la rueda va primero. Selecciona los demás en el cuadro que se abre. Para **Extraer páginas**, escribe por ejemplo `3, 1-2` para poner la página 3 al principio.
+
+Las tablas normales se guardan en Markdown con barras verticales. Las celdas combinadas usan una tabla HTML con `rowspan` y `colspan`. Usa un visor compatible con HTML para ver esas uniones. En tablas sin bordes o páginas escaneadas, revisa manualmente el orden de lectura.
+
 Cada exportación Markdown crea una carpeta con el nombre del archivo original. Dentro quedan el `.md` y la subcarpeta `imagenes/`, enlazada desde el documento. En HTML, las imágenes incrustadas y las de la carpeta del documento se guardan localmente. Las imágenes remotas quedan como enlaces.
-| Cualquier archivo | Crear un ZIP con el archivo |
+| ZIP, RAR y 7Z | Extraer a una carpeta nueva. Se admiten hasta 10 000 entradas y 2 GiB descomprimidos, sin cifrado ni enlaces |
+| Cualquier archivo | Crear un ZIP individual o añadir más archivos con **ZIP múltiple** |
 
 Incluye cancelación, historial local de los últimos 200 resultados, preferencias persistentes y un registro de errores. Todo se procesa en el equipo; no se envían archivos a servidores.
 
@@ -64,8 +73,9 @@ Incluye cancelación, historial local de los últimos 200 resultados, preferenci
 
 - En **Word editable**, Órbita conserva el texto incrustado y usa Tesseract local para páginas escaneadas. Incluye español de [tessdata_best 4.1.0](https://github.com/tesseract-ocr/tessdata_best/releases/tag/4.1.0) e inglés de [tessdata_fast 4.1.0](https://github.com/tesseract-ocr/tessdata_fast/releases/tag/4.1.0). El resultado tiene párrafos y saltos de página con formato básico. Revisa los nombres y números reconocidos en escaneos borrosos. PDF → PowerPoint conserva la apariencia en imágenes.
 - Los formatos RAW reconocidos son DNG, CR2, CR3, NEF, ARW, RAF, ORF y RW2, según el modelo de cámara y la compatibilidad del decodificador. Para convertir SVG, los elementos gráficos deben estar contenidos en el propio archivo.
+- La compresión de PDF conserva el texto y las imágenes con su resolución original. Si el PDF o el vídeo comprimido no ocupa menos, se informa al usuario y se descarta esa copia. **Limitar JPG** puede reducir la resolución para respetar el límite en KiB. HEIC y JPG usan un fondo blanco para imágenes transparentes.
 - Para **Fotos a PDF**, selecciona la primera foto y elige **Añadir fotos** o **Solo esta foto**. Se crea un PDF A4 de hasta 100 páginas, una por imagen.
-- Para DOCX → PDF, instala [LibreOffice](https://www.libreoffice.org/download/) en su ubicación de Windows habitual. Para vídeo → MP3, instala la compilación Essentials de [FFmpeg para Windows](https://www.gyan.dev/ffmpeg/builds/), por ejemplo con `winget install --id Gyan.FFmpeg.Essentials -e`. Órbita detecta los enlaces de WinGet. Para ubicaciones personalizadas, establece `ORBITA_LIBREOFFICE` con la ruta absoluta a `soffice.com` o `ORBITA_FFMPEG` con la ruta absoluta a `ffmpeg.exe` y reinicia Órbita. También puedes colocar las herramientas junto al ejecutable en `tools/libreoffice/program/soffice.com` y `tools/ffmpeg/ffmpeg.exe`.
+- Para documentos de Office, presentaciones, hojas de cálculo y salidas PDF desde Markdown o HTML, instala [LibreOffice](https://www.libreoffice.org/download/) en su ubicación de Windows habitual. Para audio, vídeo y salida HEIC, instala la compilación Essentials de [FFmpeg para Windows](https://www.gyan.dev/ffmpeg/builds/), por ejemplo con `winget install --id Gyan.FFmpeg.Essentials -e`. Órbita detecta los enlaces de WinGet. Para ubicaciones personalizadas, establece `ORBITA_LIBREOFFICE` con la ruta absoluta a `soffice.com` o `ORBITA_FFMPEG` con la ruta absoluta a `ffmpeg.exe` y reinicia Órbita. También puedes colocar las herramientas junto al ejecutable en `tools/libreoffice/program/soffice.com` y `tools/ffmpeg/ffmpeg.exe`.
 - El recorte es por coordenadas; todavía no hay editor visual de imagen, eliminación de fondo ni vista previa del recorte.
 - **Fotos a MP4** muestra cada foto durante dos segundos, empezando por la primera seleccionada. GIF usa los primeros diez segundos del vídeo. Fotogramas PNG guarda uno por segundo, hasta 300.
 - El CSV de un libro contiene los valores de la hoja. XLSX y PDF conservan distintos aspectos del documento según los formatos de origen y de salida. Para convertir CSV como datos tabulares, la primera fila debe tener encabezados.

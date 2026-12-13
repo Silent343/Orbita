@@ -14,19 +14,24 @@ internal static class MediaConversions
 
     public static async Task<IReadOnlyList<string>> ConvertAsync(ActionRequest request, ConversionWork work, CancellationToken token)
     {
-        var ffmpeg = ConversionWork.FindTool("ORBITA_FFMPEG", "ffmpeg.exe", "ErrorFfmpegMissing",
-            ConversionWork.LocalTool("ffmpeg", "ffmpeg.exe"),
-            ConversionWork.WinGetLink("ffmpeg.exe", Environment.SpecialFolder.LocalApplicationData),
-            ConversionWork.WinGetLink("ffmpeg.exe", Environment.SpecialFolder.ProgramFiles));
+        var ffmpeg = FindFfmpeg();
         if (request.ActionId == "video.photos") return await PhotosAsync(request, work, ffmpeg, token);
-        var format = VideoFormat(request.File.Extension);
+        var format = InputFormat(request.File.Extension);
         var input = await work.StageAsync(request.File.Path, "source" + request.File.Extension, token);
         var arguments = new List<string>(CommonArgs);
         if (format == "mov") arguments.AddRange(["-enable_drefs", "0", "-use_absolute_path", "0"]);
         arguments.AddRange(["-f", format, "-i", input, "-map_metadata", "-1", "-map_chapters", "-1"]);
         (string name, string[] options) = request.ActionId switch
         {
-            "video.mp3" => ("result.mp3", new[] { "-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "libmp3lame", "-q:a", "2" }),
+            "audio.wav" => ("result.wav", Audio("pcm_s16le")),
+            "audio.flac" => ("result.flac", Audio("flac")),
+            "audio.ogg" => ("result.ogg", Audio("libvorbis", "-q:a", "6")),
+            "audio.m4a" => ("result.m4a", Audio("aac", "-b:a", "192k")),
+            "audio.mp3" or "video.mp3" => ("result.mp3", new[] { "-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "libmp3lame", "-q:a", "2" }),
+            "video.mov" or "video.mkv" => ("result." + request.ActionId[6..], Video()),
+            "video.trim" => ("result-trim.mp4", Trim(request.Options)),
+            "video.mute" => ("result-muted.mp4", Video(mute: true)),
+            "video.compress" => ("result-compressed.mp4", Video(compress: true)),
             "video.mp4" => ("result.mp4", ["-map", "0:V:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
                 .. H264, "-c:a", "aac", "-b:a", "160k"]),
             "video.webm" => ("result.webm", new[] { "-map", "0:V:0", "-map", "0:a:0?", "-c:v", "libvpx-vp9",
@@ -41,11 +46,37 @@ internal static class MediaConversions
         var output = work.PathFor(name);
         arguments.AddRange(options);
         arguments.Add(output);
-        var error = request.ActionId == "video.mp3" ? "ErrorVideoMp3" : "ErrorVideoConversion";
+        var error = request.File.Category == FileCategory.Audio ? "ErrorAudio" : request.ActionId == "video.mp3" ? "ErrorVideoMp3" : "ErrorVideoConversion";
         await work.RunAsync(ffmpeg, arguments, error, token);
+        if (request.ActionId == "video.compress" && new FileInfo(output).Length >= request.File.Size)
+            throw new DomainException("ErrorAlreadySmall");
         if (request.ActionId != "video.frames") return [work.RequireOutput(output, error)];
         var frames = Directory.EnumerateFiles(work.DirectoryPath, "result-frame-*.png").Order(StringComparer.Ordinal).ToArray();
         return frames.Length > 0 ? frames : throw new DomainException(error);
+    }
+
+    internal static string FindFfmpeg() => ConversionWork.FindTool("ORBITA_FFMPEG", "ffmpeg.exe", "ErrorFfmpegMissing",
+            ConversionWork.LocalTool("ffmpeg", "ffmpeg.exe"),
+            ConversionWork.WinGetLink("ffmpeg.exe", Environment.SpecialFolder.LocalApplicationData),
+            ConversionWork.WinGetLink("ffmpeg.exe", Environment.SpecialFolder.ProgramFiles));
+
+    private static string[] Audio(string codec, params string[] extra) =>
+        ["-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", codec, .. extra];
+
+    private static string[] Video(bool mute = false, bool compress = false)
+    {
+        string[] audio = mute ? ["-an"] : ["-map", "0:a:0?", "-c:a", "aac", "-b:a", compress ? "96k" : "160k"];
+        return ["-map", "0:V:0", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:v", "libx264", "-preset", "fast", "-crf", compress ? "30" : "22", "-pix_fmt", "yuv420p", .. audio];
+    }
+
+    private static string[] Trim(ConversionOptions? options)
+    {
+        if (options is null || !double.IsFinite(options.StartSeconds) || !double.IsFinite(options.EndSeconds)
+            || options.StartSeconds < 0 || options.EndSeconds <= options.StartSeconds) throw new DomainException("ErrorTrim");
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        return ["-abort_on", "empty_output", "-ss", options.StartSeconds.ToString("0.###", culture),
+            "-t", (options.EndSeconds - options.StartSeconds).ToString("0.###", culture), .. Video()];
     }
 
     private static async Task<IReadOnlyList<string>> PhotosAsync(ActionRequest request, ConversionWork work,
@@ -88,9 +119,13 @@ internal static class MediaConversions
         return [work.RequireOutput(output, "ErrorVideoConversion")];
     }
 
-    private static string VideoFormat(string extension) => extension switch
+    private static string InputFormat(string extension) => extension switch
     {
-        ".mp4" or ".m4v" or ".mov" or ".3gp" => "mov",
+        ".mp3" => "mp3",
+        ".flac" => "flac",
+        ".wav" => "wav",
+        ".ogg" => "ogg",
+        ".m4a" or ".mp4" or ".m4v" or ".mov" or ".3gp" => "mov",
         ".mkv" or ".webm" => "matroska",
         ".avi" => "avi",
         ".wmv" => "asf",

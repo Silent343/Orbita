@@ -33,21 +33,21 @@ internal static class WheelIcons
     public static double[][] For(FileAction action) => action.LabelKey switch
     {
         "ActionWord" or "ActionDocx" => Word,
-        "ActionPdf" or "ActionPhotosPdf" or "ActionSvgPdf" => Pdf,
+        "ActionSplit" or "ActionMerge" or "ActionPages" or "ActionPdf" or "ActionPhotosPdf" or "ActionSvgPdf" => Pdf,
         "ActionTxt" or "ActionMarkdown" => Text,
-        "ActionPng" or "ActionJpg" or "ActionWebp" or "ActionTiff" or "ActionBmp" or "ActionIco"
+        "ActionAvif" or "ActionHeic" or "ActionPng" or "ActionJpg" or "ActionWebp" or "ActionTiff" or "ActionBmp" or "ActionIco"
             or "ActionVideoFrames" or "ActionGifFrames" => Picture,
-        "ActionMp4" or "ActionWebm" or "ActionPhotosVideo" or "ActionVideoGif" => Movie,
-        "ActionMp3" => Audio,
+        "ActionMov" or "ActionMkv" or "ActionMute" or "ActionMp4" or "ActionWebm" or "ActionPhotosVideo" or "ActionVideoGif" => Movie,
+        "ActionMp3" or "ActionWav" or "ActionM4a" or "ActionOgg" or "ActionFlac" => Audio,
         "ActionPowerPoint" => Slides,
         "ActionCsv" or "ActionCsvSheets" or "ActionXlsx" or "ActionParquet" => Sheet,
         "ActionEpub" or "ActionAzw3" => Book,
         "ActionHtml" or "ActionJson" => Code,
-        "ActionZip" => Archive,
-        "ActionCrop" => Crop,
+        "ActionZip" or "ActionZipMany" or "ActionUnpack" => Archive,
+        "ActionCrop" or "ActionTrim" => Crop,
         "ActionResize" => Resize,
         "ActionRotate" => Rotate,
-        "ActionCompress" => Compress,
+        "ActionTarget" or "ActionVideoCompress" or "ActionPdfCompress" or "ActionCompress" => Compress,
         _ => Document
     };
 

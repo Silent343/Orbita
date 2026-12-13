@@ -12,11 +12,12 @@ public sealed class OperationCoordinator(IFileActions actions, ActivityService a
     PreferencesState preferences, Diagnostics diagnostics)
 {
     public async Task<CompletedOperation> ExecuteAsync(FileAsset file, FileAction action,
-        ImageEditOptions? options, CancellationToken cancellationToken, IReadOnlyList<string>? additionalImages = null)
+        ImageEditOptions? options, CancellationToken cancellationToken, IReadOnlyList<string>? additionalImages = null,
+        ConversionOptions? conversion = null)
     {
         var output = preferences.Current.OutputDirectory
             ?? Path.Combine(Path.GetDirectoryName(file.Path)!, "Orbita");
-        var result = await actions.ExecuteAsync(new ActionRequest(file, action.Id, output, options, additionalImages), cancellationToken);
+        var result = await actions.ExecuteAsync(new ActionRequest(file, action.Id, output, options, additionalImages, conversion), cancellationToken);
         try
         {
             // Once output is committed, cancellation must not suppress the history entry.

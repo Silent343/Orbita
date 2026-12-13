@@ -30,6 +30,36 @@ public static class ImageOptionsDialog
         var dialog = new ContentDialog { XamlRoot = root, Title = localizer[crop ? "CropTitle" : "DimensionsTitle"],
             Content = panel, PrimaryButtonText = localizer["Continue"], CloseButtonText = localizer["Cancel"],
             DefaultButton = ContentDialogButton.Primary };
+        if (crop && left is not null && top is not null)
+        {
+            var factor = Math.Min(320d / decoder.OrientedPixelWidth, 144d / decoder.OrientedPixelHeight);
+            var preview = new Canvas
+            {
+                Width = decoder.OrientedPixelWidth * factor, Height = decoder.OrientedPixelHeight * factor,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 640 };
+            random.Seek(0);
+            await bitmap.SetSourceAsync(random);
+            preview.Children.Add(new Image { Source = bitmap, Width = preview.Width, Height = preview.Height });
+            var frame = new Border { BorderThickness = new Thickness(2), BorderBrush = Ui.ResourceBrush("OrbitAccentBrush") };
+            preview.Children.Add(frame);
+            panel.Children.Insert(1, preview);
+            void Update()
+            {
+                var x = Value(left);
+                var y = Value(top);
+                width.Maximum = decoder.OrientedPixelWidth - x;
+                height.Maximum = decoder.OrientedPixelHeight - y;
+                Canvas.SetLeft(frame, factor * x);
+                Canvas.SetTop(frame, factor * y);
+                frame.Width = factor * Value(width);
+                frame.Height = factor * Value(height);
+                dialog.IsPrimaryButtonEnabled = new[] { left, top, width, height }.All(box => double.IsFinite(box.Value));
+            }
+            foreach (var box in new[] { left, top, width, height }) box.ValueChanged += (_, _) => Update();
+            Update();
+        }
         Ui.Bind(dialog, ContentDialog.TitleProperty, localizer, crop ? "[CropTitle]" : "[DimensionsTitle]");
         Ui.Bind(dialog, ContentDialog.PrimaryButtonTextProperty, localizer, "[Continue]");
         Ui.Bind(dialog, ContentDialog.CloseButtonTextProperty, localizer, "[Cancel]");

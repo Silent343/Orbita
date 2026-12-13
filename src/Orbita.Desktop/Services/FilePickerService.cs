@@ -26,6 +26,14 @@ public sealed class FilePickerService(Window window)
         return (await picker.PickMultipleFilesAsync()).Select(file => file.Path).ToArray();
     }
 
+    public async Task<IReadOnlyList<string>> PickFilesAsync(string extension)
+    {
+        var picker = new FileOpenPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+        picker.FileTypeFilter.Add(extension);
+        return (await picker.PickMultipleFilesAsync()).Select(file => file.Path).ToArray();
+    }
+
     public async Task<string?> PickFolderAsync()
     {
         var picker = new FolderPicker();

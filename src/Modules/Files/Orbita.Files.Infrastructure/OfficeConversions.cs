@@ -10,8 +10,8 @@ internal static class OfficeConversions
 {
     public static async Task<IReadOnlyList<string>> ConvertAsync(ActionRequest request, ConversionWork work, CancellationToken token)
     {
-        var word = request.ActionId == "word.pdf";
-        var error = word ? "ErrorWordPdf" : "ErrorSpreadsheetConversion";
+        var word = request.File.Category == FileCategory.Word;
+        var error = request.File.Category == FileCategory.Presentation ? "ErrorSlides" : word ? "ErrorWordPdf" : "ErrorSpreadsheetConversion";
         var tool = ConversionWork.FindTool("ORBITA_LIBREOFFICE", "soffice.com", "ErrorLibreOfficeMissing",
             ConversionWork.LocalTool("libreoffice", "program", "soffice.com"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "LibreOffice", "program", "soffice.com"),
@@ -19,6 +19,12 @@ internal static class OfficeConversions
         var source = await work.StageAsync(request.File.Path, "result" + request.File.Extension, token);
         var inputFilter = request.File.Extension switch
         {
+            ".doc" => "MS Word 97",
+            ".rtf" => "Rich Text Format",
+            ".odt" => "writer8",
+            ".pptx" => "Impress MS PowerPoint 2007 XML",
+            ".ppt" => "MS PowerPoint 97",
+            ".odp" => "impress8",
             ".docx" => "Office Open XML Text",
             ".xlsx" => "Calc Office Open XML",
             ".xls" => "MS Excel 97",
@@ -26,20 +32,23 @@ internal static class OfficeConversions
             ".csv" => $"Text - txt - csv (StarCalc):{CsvSeparator(source)},34,76,1,,0,true,false,true,false,false,0,false,false,false",
             _ => throw new DomainException(error)
         };
-        if (word) CheckOpenXml(source, "word/document.xml", error, token, prepareForPdf: true);
+        if (request.File.Extension == ".pptx") CheckOpenXml(source, "ppt/presentation.xml", error, token, prepareForPdf: true);
+        else if (request.File.Extension == ".docx") CheckOpenXml(source, "word/document.xml", error, token, prepareForPdf: true);
         else if (request.File.Extension == ".xlsx") CheckOpenXml(source, "xl/workbook.xml", error, token);
         var (extension, filter) = request.ActionId switch
         {
+            "word.docx" => (".docx", "docx:Office Open XML Text"),
+            "slides.pdf" or "slides.png" or "slides.jpg" => (".pdf", "pdf:impress_pdf_Export"),
             "word.pdf" => (".pdf", "pdf:writer_pdf_Export"),
             "sheet.pdf" => (".pdf", "pdf:calc_pdf_Export"),
             "sheet.xlsx" => (".xlsx", "xlsx:Calc Office Open XML"),
-            "sheet.csv" => (".csv", "csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true,false,false,-1,false,true"),
+            "sheet.csv" or "sheet.json" or "sheet.parquet" => (".csv", "csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true,false,false,-1,false,true"),
             _ => throw new DomainException(error)
         };
         await work.RunAsync(tool, [$"-env:UserInstallation={new Uri(PrepareProfile(work)).AbsoluteUri}",
             "--headless", "--norestore", $"--infilter={inputFilter}", "--convert-to", filter, "--outdir", work.DirectoryPath, source],
             error, token);
-        if (request.ActionId != "sheet.csv") return [work.RequireOutput(work.PathFor("result" + extension), error)];
+        if (extension != ".csv") return [work.RequireOutput(work.PathFor("result" + extension), error)];
         var sheets = Directory.EnumerateFiles(work.DirectoryPath, "result*.csv").Order(StringComparer.OrdinalIgnoreCase).ToArray();
         return sheets.Length > 0 ? sheets : throw new DomainException(error);
     }
