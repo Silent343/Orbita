@@ -129,8 +129,8 @@ public sealed class WorkspaceView : UserControl
         _cancel.Visibility = _viewModel.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         _pick.IsEnabled = !_viewModel.IsBusy;
         _result.Visibility = !_viewModel.IsBusy && _viewModel.LastOutputs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _convert.IsEnabled = !_viewModel.IsBusy && _viewModel.Group != ActionGroup.Convert;
-        _tools.IsEnabled = !_viewModel.IsBusy && _viewModel.Group != ActionGroup.Tools;
+        _convert.IsEnabled = !_viewModel.IsBusy && _viewModel.HasGroup(ActionGroup.Convert) && _viewModel.Group != ActionGroup.Convert;
+        _tools.IsEnabled = !_viewModel.IsBusy && _viewModel.HasGroup(ActionGroup.Tools) && _viewModel.Group != ActionGroup.Tools;
         _notice.Text = _viewModel.File?.Category switch
         {
             FileCategory.Pdf => _viewModel.L["PdfTextNotice"],

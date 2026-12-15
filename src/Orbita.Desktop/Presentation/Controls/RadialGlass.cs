@@ -75,10 +75,21 @@ internal static class RadialGlass
                 using var shape = CreateSector(angle, Sweep(step));
                 var active = index == highlight;
                 PaintGlass(graphics, shape, frost, light, active);
-                var middle = Polar(143, angle);
+                var middle = Polar(141, angle);
                 var action = actions[index];
-                DrawActionIcon(graphics, action, middle.X, middle.Y - 13, active ? Color.FromArgb(34, 72, 133) : accent);
-                Label(graphics, text[action.LabelKey], middle.X, middle.Y + 14, 13, 114, ink, style: FontStyle.Bold);
+                var caption = text[action.LabelKey];
+                var width = Math.Abs(middle.X - Center) > 105 ? 84f : 104f;
+                using var font = new Font("Segoe UI", 13, FontStyle.Bold, GraphicsUnit.Pixel);
+                var split = caption.IndexOf(' ');
+                var wrap = split > 0 && graphics.MeasureString(caption, font).Width > width;
+                DrawActionIcon(graphics, action, middle.X, middle.Y - (wrap ? 18 : 13),
+                    active ? Color.FromArgb(34, 72, 133) : accent);
+                if (wrap)
+                {
+                    Label(graphics, caption[..split], middle.X, middle.Y + 5, 12, width, ink, FontStyle.Bold);
+                    Label(graphics, caption[(split + 1)..], middle.X, middle.Y + 20, 12, width, ink, FontStyle.Bold);
+                }
+                else Label(graphics, caption, middle.X, middle.Y + 14, 13, width, ink, FontStyle.Bold);
             }
 
             using var hub = new GraphicsPath();
@@ -86,7 +97,8 @@ internal static class RadialGlass
             PaintGlass(graphics, hub, frost, light, false);
             DrawFileIcon(graphics, ink, accent, file.Extension.TrimStart('.').ToUpperInvariant());
             Label(graphics, fileSize, Center, Center + 8, 23, 138, ink, style: FontStyle.Bold);
-            Label(graphics, file.Name, Center, Center + 34, 11, 126, ink);
+            var stem = Path.GetFileNameWithoutExtension(file.Name);
+            Label(graphics, string.IsNullOrEmpty(stem) ? file.Name : stem, Center, Center + 33, 12, 116, ink);
             if (pageCount > 1)
             {
                 using var dot = new SolidBrush(accent);
@@ -205,6 +217,9 @@ internal static class RadialGlass
     private static void Label(Graphics graphics, string value, float x, float y, float size, float width,
         Color color, FontStyle style = FontStyle.Regular)
     {
+        using var measure = new Font("Segoe UI", size, style, GraphicsUnit.Pixel);
+        if (style == FontStyle.Bold)
+            size *= Math.Clamp(width / Math.Max(1, graphics.MeasureString(value, measure).Width), .78f, 1);
         using var font = new Font("Segoe UI", size, style, GraphicsUnit.Pixel);
         using var brush = new SolidBrush(color);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
@@ -213,7 +228,7 @@ internal static class RadialGlass
     }
 
     private static RectangleF Circle(float radius) => new(Center - radius, Center - radius, 2 * radius, 2 * radius);
-    private static float Sweep(float step) => Math.Min(87, step - GapDegrees);
+    private static float Sweep(float step) => Math.Min(150, step - GapDegrees);
 
     private static PointF Polar(float radius, float angle)
     {

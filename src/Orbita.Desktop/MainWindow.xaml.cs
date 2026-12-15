@@ -75,7 +75,7 @@ public sealed partial class MainWindow : Window
         L.LanguageChanged += LanguageChanged;
         _shortcut.FileRequested += ShortcutFileRequested;
         _shortcut.Released += (_, _) => _overlay.Hide();
-        _shortcut.Start(DispatcherQueue);
+        if (enableTray) _shortcut.Start(DispatcherQueue);
         Navigation.SelectedItem = WorkspaceItem;
         AppWindow.Closing += (_, arguments) =>
         {
@@ -188,7 +188,7 @@ public sealed partial class MainWindow : Window
             IReadOnlyList<string>? additionalImages = null;
             ConversionOptions? conversion = null;
             if (_workspace.File is { } current && action.Id is "image.crop" or "image.resize" or "image.pdf" or "video.photos"
-                or "pdf.merge" or "pdf.extract" or "zip.multiple" or "video.trim" or "image.target")
+                or "pdf.merge" or "pdf.extract" or "zip" or "video.trim" or "image.target" or "image.compress")
             {
                 _actionDialogOpen = true;
                 var wasVisible = AppWindow.IsVisible;
@@ -204,16 +204,31 @@ public sealed partial class MainWindow : Window
                         finally { Root.Loaded -= onLoaded; }
                     }
                     var dialogRoot = Root.XamlRoot ?? throw new InvalidOperationException("The dialog host is unavailable.");
+                    if (action.Id == "zip")
+                    {
+                        var zip = new ContentDialog
+                        {
+                            XamlRoot = dialogRoot, Title = L["ActionZip"], Content = current.Name,
+                            PrimaryButtonText = L["ZipSingle"], SecondaryButtonText = L["ZipAdd"],
+                            CloseButtonText = L["Cancel"], DefaultButton = ContentDialogButton.Primary
+                        };
+                        var choice = await zip.ShowAsync();
+                        if (choice == ContentDialogResult.None) return;
+                        if (choice == ContentDialogResult.Secondary)
+                            action = action with { Id = "zip.multiple", LabelKey = "ActionZipMany" };
+                    }
                     if (action.Id is "pdf.merge" or "zip.multiple")
                     {
                         var files = await _picker.PickFilesAsync(action.Id == "pdf.merge" ? ".pdf" : "*");
                         if (files.Count == 0) return;
                         conversion = new ConversionOptions(AdditionalFiles: files);
                     }
-                    else if (action.Id is "pdf.extract" or "video.trim" or "image.target")
+                    else if (action.Id is "pdf.extract" or "video.trim" or "image.target" or "image.compress")
                     {
                         conversion = await ConversionDialog.ShowAsync(dialogRoot, action, L);
                         if (conversion is null) return;
+                        if (action.Id == "image.compress" && conversion.TargetKiB > 0)
+                            action = action with { Id = "image.target", LabelKey = "ActionTarget" };
                     }
                     else if (action.Id is "image.pdf" or "video.photos")
                     {
@@ -239,7 +254,7 @@ public sealed partial class MainWindow : Window
                                 return;
                         }
                     }
-                    else
+                    else if (action.Id is "image.crop" or "image.resize")
                     {
                         options = await ImageOptionsDialog.ShowAsync(dialogRoot, current, action.Id == "image.crop", L);
                         if (options is null) return;

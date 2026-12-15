@@ -12,7 +12,7 @@ public sealed class RadialWheel : UserControl
 {
     private readonly WorkspaceViewModel _viewModel;
     private readonly Canvas _canvas = new() { Width = 640, Height = 590 };
-    private long _lastWheel;
+    private int _wheelDelta;
     public event EventHandler<FileAction>? ActionRequested;
 
     public RadialWheel(WorkspaceViewModel viewModel)
@@ -45,8 +45,24 @@ public sealed class RadialWheel : UserControl
             TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, Opacity = .65 });
         centerContent.Children.Add(new TextBlock { Text = _viewModel.FileSize, FontSize = 29,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Center });
-        centerContent.Children.Add(new TextBlock { Text = _viewModel.File?.Extension.TrimStart('.').ToUpperInvariant() ?? "—",
-            FontSize = 11, CharacterSpacing = 180, TextAlignment = TextAlignment.Center, Foreground = accent });
+        if (_viewModel.PageCount > 1)
+        {
+            var pager = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
+                HorizontalAlignment = HorizontalAlignment.Center };
+            void Arrow(string glyph, int delta, string key)
+            {
+                var button = new Button { Content = glyph, Padding = new Thickness(0), Width = 32, Height = 32,
+                    CornerRadius = new CornerRadius(16), IsEnabled = !_viewModel.IsBusy };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, _viewModel.L[key]);
+                button.Click += (_, _) => _viewModel.MovePage(delta);
+                pager.Children.Add(button);
+            }
+            Arrow("‹", -1, "WheelPrevious");
+            pager.Children.Add(new TextBlock { Text = $"{_viewModel.PageIndex + 1} / {_viewModel.PageCount}",
+                VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
+            Arrow("›", 1, "WheelNext");
+            centerContent.Children.Add(pager);
+        }
         var center = new Border { Width = 196, Height = 196, CornerRadius = new CornerRadius(98),
             Background = Ui.ResourceBrush("OrbitCenterBrush"), BorderBrush = line, BorderThickness = new Thickness(1),
             Child = centerContent };
@@ -61,17 +77,19 @@ public sealed class RadialWheel : UserControl
             var angle = -Math.PI / 2 + index * 2 * Math.PI / Math.Max(available.Count, 1);
             var label = Ui.Text(_viewModel.L, action.LabelKey, 12);
             label.TextAlignment = TextAlignment.Center;
+            label.TextWrapping = TextWrapping.Wrap;
+            label.MaxWidth = 108;
             var stack = new StackPanel { Spacing = 9, HorizontalAlignment = HorizontalAlignment.Center };
             stack.Children.Add(WheelIcons.Create(23, accent, action));
             stack.Children.Add(label);
-            var button = new Button { Width = 112, Height = 80, Content = stack,
+            var button = new Button { Width = 128, Height = 88, Content = stack,
                 Padding = new Thickness(7), CornerRadius = new CornerRadius(20),
                 Background = Ui.ResourceBrush("OrbitCenterBrush"), BorderBrush = line,
                 IsEnabled = action.Available && !_viewModel.IsBusy };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, _viewModel.L[action.LabelKey]);
             ToolTipService.SetToolTip(button, _viewModel.L[action.UnavailableReasonKey ?? action.LabelKey]);
             button.Click += (_, _) => ActionRequested?.Invoke(this, action);
-            Place(button, 320 + Math.Cos(angle) * 210 - 56, 295 + Math.Sin(angle) * 210 - 40);
+            Place(button, 320 + Math.Cos(angle) * 210 - 64, 295 + Math.Sin(angle) * 210 - 44);
         }
         if (_viewModel.File is null)
         {
@@ -95,9 +113,9 @@ public sealed class RadialWheel : UserControl
             & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
         if (!shift) return;
         arguments.Handled = true;
-        if (Environment.TickCount64 - _lastWheel < 180) return;
-        _lastWheel = Environment.TickCount64;
-        var delta = arguments.GetCurrentPoint(this).Properties.MouseWheelDelta;
-        _viewModel.SwitchGroup(delta < 0 ? ActionGroup.Tools : ActionGroup.Convert);
+        _wheelDelta += arguments.GetCurrentPoint(this).Properties.MouseWheelDelta;
+        var ticks = _wheelDelta / 120;
+        _wheelDelta %= 120;
+        if (ticks != 0) _viewModel.MovePage(-ticks);
     }
 }

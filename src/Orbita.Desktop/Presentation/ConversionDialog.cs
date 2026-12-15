@@ -38,7 +38,14 @@ internal static class ConversionDialog
             PrimaryButtonText = localizer["Continue"], CloseButtonText = localizer["Cancel"],
             DefaultButton = ContentDialogButton.Primary
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        if (action.Id == "image.compress")
+        {
+            dialog.PrimaryButtonText = localizer["UseLimit"];
+            dialog.SecondaryButtonText = localizer["AutoJpg"];
+        }
+        var choice = await dialog.ShowAsync();
+        if (choice == ContentDialogResult.Secondary) return new ConversionOptions();
+        if (choice != ContentDialogResult.Primary) return null;
         return action.Id switch
         {
             "pdf.extract" => new ConversionOptions(Pages: pages.Text),

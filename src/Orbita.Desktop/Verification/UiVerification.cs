@@ -125,6 +125,8 @@ internal static class UiVerification
             if (!overlay.VisibleActions.Any(action => action.Id == "image.bmp") ||
                 overlay.VisibleActions.Any(action => action.Group != ActionGroup.Convert))
                 throw new InvalidOperationException("Scrolling must reveal the remaining image conversions.");
+            if (overlay.VisibleActions.Any(action => action.Id == "image.png"))
+                throw new InvalidOperationException("Same-format image conversion was offered.");
             overlay.Scroll(-120);
             if (overlay.VisibleActions.Count != 5 || overlay.VisibleActions.Any(action => action.Group != ActionGroup.Tools))
                 throw new InvalidOperationException("Scrolling must reveal the five image tools.");
@@ -195,7 +197,15 @@ internal static class UiVerification
             {
                 var file = FileAsset.Create(Path.Combine(Path.GetFullPath(directory), name), 1024, DateTimeOffset.UtcNow);
                 overlay.ShowAtCursor(file, backdrop);
-                if (!overlay.IsVisible || actions.Any(id => !overlay.VisibleActions.Any(action => action.Id == id)))
+                var seen = new HashSet<string>();
+                var first = overlay.VisibleActions[0].Id;
+                do
+                {
+                    if (overlay.VisibleActions.Count is < 1 or > 5 || overlay.VisibleActions.Any(a => !seen.Add(a.Id)))
+                        throw new InvalidOperationException($"Repeated or crowded actions for {name}.");
+                    overlay.Scroll(-120);
+                } while (overlay.VisibleActions[0].Id != first);
+                if (!overlay.IsVisible || actions.Any(id => !seen.Contains(id)))
                     throw new InvalidOperationException($"Missing conversion on the wheel for {name}.");
                 using var wheel = overlay.Snapshot();
                 wheel.Save(Path.Combine(directory, $"conversion-{Path.GetExtension(name)[1..]}.png"), ImageFormat.Png);

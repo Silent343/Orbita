@@ -60,9 +60,7 @@ internal sealed class OverlayWindow : IDisposable
     internal void ShowAtCursor(FileAsset file, Bitmap? testBackdrop)
     {
         if (IsVisible) Hide();
-        _pages = Enum.GetValues<ActionGroup>()
-            .SelectMany(group => _catalog.For(file, group).Where(action => action.Available).Chunk(5))
-            .ToArray();
+        _pages = WheelPages.Create(_catalog, file);
         if (_pages.Length == 0 || !NativeMethods.GetCursorPos(out var point)) return;
 
         var area = DisplayArea.GetFromPoint(new PointInt32(point.X, point.Y), DisplayAreaFallback.Primary).WorkArea;

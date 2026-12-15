@@ -18,7 +18,19 @@ public sealed class WorkspaceViewModel(ILocalizer localizer, IFileInspector insp
     public FileAsset? File { get => _file; private set => SetProperty(ref _file, value); }
     public ActionGroup Group { get => _group; private set => SetProperty(ref _group, value); }
     public bool IsBusy { get => _isBusy; private set => SetProperty(ref _isBusy, value); }
-    public IReadOnlyList<FileAction> Actions => File is null ? [] : catalog.For(File, Group);
+    private FileAction[][] _pages = [];
+    public int PageIndex { get; private set; }
+    public int PageCount => _pages.Length;
+    public IReadOnlyList<FileAction> Actions => PageCount == 0 ? [] : _pages[PageIndex];
+    public bool HasGroup(ActionGroup group) => _pages.Any(page => page[0].Group == group);
+
+    public void MovePage(int delta)
+    {
+        if (IsBusy || PageCount < 2) return;
+        PageIndex = ((PageIndex + delta) % PageCount + PageCount) % PageCount;
+        Group = Actions[0].Group;
+        RaisePropertyChanged(nameof(Actions));
+    }
     public string FileSize => File is null ? "—" : FileSizeFormatter.Format(File.Size, L.Culture);
     public string FileName => File?.Name ?? L["EmptyFile"];
     public string Status => L.Format(_statusKey, _statusArguments.Select(argument => argument is long bytes
@@ -33,8 +45,9 @@ public sealed class WorkspaceViewModel(ILocalizer localizer, IFileInspector insp
         try
         {
             File = await inspector.InspectAsync(path);
-            Group = ActionGroup.Convert;
-            if (catalog.For(File, Group).Count == 0) Group = ActionGroup.Tools;
+            _pages = WheelPages.Create(catalog, File);
+            PageIndex = 0;
+            Group = Actions.FirstOrDefault()?.Group ?? ActionGroup.Tools;
             SetStatus("Ready");
             RaisePropertyChanged(string.Empty);
             FileChanged?.Invoke(this, EventArgs.Empty);
@@ -45,6 +58,9 @@ public sealed class WorkspaceViewModel(ILocalizer localizer, IFileInspector insp
     public void SwitchGroup(ActionGroup group)
     {
         if (IsBusy) return;
+        var index = Array.FindIndex(_pages, page => page[0].Group == group);
+        if (index < 0) return;
+        PageIndex = index;
         Group = group;
         RaisePropertyChanged(nameof(Actions));
     }
